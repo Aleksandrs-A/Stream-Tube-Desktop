@@ -751,7 +751,7 @@ impl Render for Shell {
         });
         // the same conditions as `AppView::render_mini_player` (fullscreen is a watch page)
         // in music mode the bar along the bottom takes the mini player's place
-        let mini = (!has_slot && !music.on && player(cx).read(cx).video.is_some()).then(|| {
+        let mini = (!has_slot && !music.on && AppView::mini_video(player(cx).read(cx)).is_some()).then(|| {
             let slot = cx.global::<crate::ui::slot::MiniSlot>().0.clone();
             crate::ui::slot::SlotFollower::with_slot(slot, a.mini_view.clone())
         });
@@ -826,16 +826,25 @@ pub struct AppView {
     /// downloads dropdown under the topbar button
     dl_panel: bool,
     _subs: Vec<Subscription>,
-    had_video: bool,
+    had_mini_video: bool,
 }
 
 impl AppView {
+    fn mini_video(player: &Player) -> Option<&VideoItem> {
+        player.video.as_ref().filter(|_| !player.eof)
+    }
+
     fn observe_current_player(player: &Entity<Player>, cx: &mut Context<Self>) -> Subscription {
         cx.observe(player, |this: &mut Self, player, cx| {
-            let has_video = player.read(cx).video.is_some();
-            if has_video != this.had_video {
-                this.had_video = has_video;
-                cx.notify();
+            let has_mini_video = Self::mini_video(player.read(cx)).is_some();
+            if has_mini_video != this.had_mini_video {
+                this.had_mini_video = has_mini_video;
+                if !has_mini_video && this.mini_drag.is_some() {
+                    this.end_mini_drag(cx);
+                    this.mini_dragged = false;
+                } else {
+                    cx.notify();
+                }
             }
         })
     }
@@ -1041,7 +1050,7 @@ impl AppView {
             active_tab,
             next_tab_id,
             independent_tab_playback,
-            had_video: false,
+            had_mini_video: false,
             route: start,
             page,
             history: Vec::new(),
@@ -1693,7 +1702,7 @@ impl AppView {
         let selected = self.tabs[index].player.get_or_insert_with(|| new_tab_player(cx)).clone();
         set_active_player(selected.clone(), cx);
         selected.update(cx, |p, cx| p.set_foreground(true, cx));
-        self.had_video = selected.read(cx).video.is_some();
+        self.had_mini_video = Self::mini_video(selected.read(cx)).is_some();
         self.player_observer = Self::observe_current_player(&selected, cx);
         self.main_view = cx.new(|cx| PlayerView::new(selected.clone(), false, cx));
         self.mini_view = cx.new(|cx| PlayerView::new(selected.clone(), true, cx));
@@ -3143,7 +3152,7 @@ impl AppView {
         }
         let p = pal(cx);
         let pl = player(cx);
-        let video = pl.read(cx).video.clone()?;
+        let video = Self::mini_video(pl.read(cx))?.clone();
         if matches!(self.route, Route::Watch { .. } | Route::Shorts(_)) {
             return None;
         }
