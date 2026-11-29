@@ -905,11 +905,11 @@ impl AppView {
         subs.push(cx.observe_global::<crate::downloads::Downloads>(|_, cx| cx.notify()));
         subs.push(cx.observe_global::<crate::updater::Updates>(|_, cx| cx.notify()));
         subs.push(cx.observe_global::<crate::ui::pip::PipWindow>(|_, cx| cx.notify()));
-        subs.push(cx.observe_window_bounds(window, |this: &mut Self, window, _| {
+        subs.push(cx.observe_window_bounds(window, |this: &mut Self, window, cx| {
             // persist placement at most twice a second while the user drags/resizes
             if this.last_bounds_save.elapsed() > std::time::Duration::from_millis(500) {
                 this.last_bounds_save = std::time::Instant::now();
-                crate::save_window_bounds(window);
+                crate::save_window_bounds(window, cx);
             }
         }));
         // "Background play" off: pause when the window is minimized, resume when restored
@@ -954,8 +954,8 @@ impl AppView {
                 apply_theme(Some(window), cx);
             }
         }));
-        window.on_window_should_close(cx, |window, _| {
-            crate::save_window_bounds(window);
+        window.on_window_should_close(cx, |window, cx| {
+            crate::save_window_bounds(window, cx);
             if hide_to_tray(window) {
                 return false;
             }
@@ -4088,7 +4088,7 @@ fn window_controls(maximized: bool, cx: &App) -> impl IntoElement {
                     }
                     WindowControlArea::Max => toggle_maximize(window),
                     WindowControlArea::Close => {
-                        crate::save_window_bounds(window);
+                        crate::save_window_bounds(window, cx);
                         if !hide_to_tray(window) {
                             window.remove_window();
                         }
