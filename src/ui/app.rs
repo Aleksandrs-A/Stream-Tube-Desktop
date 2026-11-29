@@ -843,7 +843,8 @@ impl AppView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         crate::idle_inhibit::set_main_window(cx, window);
         cx.set_global(AppHandle(cx.entity().downgrade()));
-        cx.set_global(UiState { sidebar_open: true, ..Default::default() });
+        let sidebar_open = store::kv_get("sidebar_open").and_then(|s| s.parse().ok()).unwrap_or(true);
+        cx.set_global(UiState { sidebar_open, ..Default::default() });
         cx.set_global(OpenMenu::default());
         crate::downloads::load_history(cx);
         cx.set_global(crate::ui::cards::Watched(store::progress_map()));
@@ -2668,7 +2669,9 @@ impl AppView {
                         if matches!(this.route, Route::Watch { .. }) {
                             this.drawer_open ^= true;
                         } else {
-                            cx.global_mut::<UiState>().sidebar_open ^= true;
+                            let ui = cx.global_mut::<UiState>();
+                            ui.sidebar_open ^= true;
+                            store::kv_set("sidebar_open", &ui.sidebar_open.to_string());
                         }
                         cx.refresh_windows();
                     })))
