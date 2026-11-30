@@ -864,7 +864,7 @@ impl Player {
         }
         // progress save
         if !self.loading && !self.eof && (t - self.last_progress_save).abs() >= 5.0 {
-            self.save_progress(false);
+            self.save_progress(self.paused);
             if let Some(report) = &self.history_report {
                 report.progress(t, !self.paused, false);
             }
@@ -1623,7 +1623,12 @@ impl Player {
     }
 
     fn updated_position_while_paused(&self) -> Option<f64> {
-        if !self.paused || !self.playback_ready || self.loading || self.eof || self.seeking
+        if !store::settings_snapshot().history_enabled
+            || !self.paused
+            || !self.playback_ready
+            || self.loading
+            || self.eof
+            || self.seeking
             || (self.time - self.last_progress_save).abs() >= 0.5
         {
             return None;
