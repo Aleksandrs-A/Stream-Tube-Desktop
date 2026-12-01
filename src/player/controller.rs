@@ -1303,10 +1303,11 @@ impl Player {
                     Some(url.to_owned())
                 }
             }
-            Some(streams::PlaybackStream::Muxed(m)) if is_short => {
+            Some(streams::PlaybackStream::Muxed(m)) => {
+                // Always through the local proxy: it turns mpv's open-ended Range
+                // requests into bounded ones, which googlevideo requires (#319).
                 Some(super::proxy::local_url(&m.url, m.content_length, &m.mime))
             }
-            Some(streams::PlaybackStream::Muxed(m)) => Some(m.url.clone()),
             Some(streams::PlaybackStream::Adaptive(v, a)) => {
                 streams::mpv_source(v, a, info.length_secs)
             }
