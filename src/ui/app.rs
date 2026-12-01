@@ -730,8 +730,12 @@ impl Shell {
 }
 
 impl Render for Shell {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::display::mark_drawn();
+        let rem = ui_rem_size();
+        if (f32::from(window.rem_size()) - f32::from(rem)).abs() > 0.01 {
+            window.set_rem_size(rem);
+        }
         let a = self.app.read(cx);
         let music = super::music::state(cx);
         // music mode's "Now playing" shows the cover art unless the video is asked
@@ -3855,10 +3859,6 @@ impl Render for AppView {
             }
         }
         let p = pal(cx);
-        let scale = store::settings_snapshot().ui_scale.clamp(0.75, 1.5);
-        if (f32::from(window.rem_size()) - 16.0 * scale).abs() > 0.01 {
-            window.set_rem_size(px(16.0 * scale));
-        }
         let is_watch = matches!(self.route, Route::Watch { .. });
         let is_shorts = matches!(self.route, Route::Shorts(_));
         // only on a change: writing a global notifies its observers, this view among them
