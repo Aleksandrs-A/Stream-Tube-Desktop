@@ -9,6 +9,8 @@ pub enum AppLanguage {
     #[default]
     #[serde(rename = "en")]
     English,
+    #[serde(rename = "es-419")]
+    SpanishLatinAmerica,
     #[serde(rename = "ru")]
     Russian,
     #[serde(rename = "fr")]
@@ -34,6 +36,7 @@ pub enum AppLanguage {
 impl AppLanguage {
     pub const OPTIONS: &[(Self, &str)] = &[
         (Self::English, "English"),
+        (Self::SpanishLatinAmerica, "Español (Latinoamérica)"),
         (Self::Azerbaijani, "Azərbaycanca"),
         (Self::German, "Deutsch"),
         (Self::French, "Français"),
@@ -49,6 +52,7 @@ impl AppLanguage {
     pub fn code(self) -> &'static str {
         match self {
             Self::English => "en",
+            Self::SpanishLatinAmerica => "es-419",
             Self::Russian => "ru",
             Self::French => "fr",
             Self::Azerbaijani => "az",
@@ -63,6 +67,7 @@ impl AppLanguage {
     }
 
     fn catalog(self) -> Option<&'static Catalog> {
+        static ES_419: Catalog = Catalog::new(include_str!("i18n/locales/es-419.json"));
         static RU: Catalog = Catalog::new(include_str!("i18n/locales/ru.json"));
         static FR: Catalog = Catalog::new(include_str!("i18n/locales/fr.json"));
         static AZ: Catalog = Catalog::new(include_str!("i18n/locales/az.json"));
@@ -76,6 +81,7 @@ impl AppLanguage {
 
         Some(match self {
             Self::English => return None,
+            Self::SpanishLatinAmerica => &ES_419,
             Self::Russian => &RU,
             Self::French => &FR,
             Self::Azerbaijani => &AZ,
