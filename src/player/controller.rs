@@ -978,9 +978,11 @@ impl Player {
             if let Some(report) = &self.history_report {
                 report.progress(t, !self.paused, false);
             }
-            let id = self.video.as_ref().map(|v| v.id.clone());
-            if let Some(id) = id {
-                cx.default_global::<crate::ui::cards::Watched>().0.insert(id, (t, self.duration));
+            if !crate::incognito::active() {
+                let id = self.video.as_ref().map(|v| v.id.clone());
+                if let Some(id) = id {
+                    cx.default_global::<crate::ui::cards::Watched>().0.insert(id, (t, self.duration));
+                }
             }
         }
         // SponsorBlock
@@ -1750,7 +1752,8 @@ impl Player {
     }
 
     fn updated_position_while_paused(&self) -> Option<f64> {
-        if !store::settings_snapshot().history_enabled
+        if crate::incognito::active()
+            || !store::settings_snapshot().history_enabled
             || !self.paused
             || !self.playback_ready
             || self.loading

@@ -380,7 +380,14 @@ pub fn settings_snapshot() -> Arc<Settings> {
 
 static HISTORY_RECORDING_REVISION: AtomicU64 = AtomicU64::new(0);
 
+pub(crate) fn bump_history_recording_revision() {
+    HISTORY_RECORDING_REVISION.fetch_add(1, Ordering::Relaxed);
+}
+
 pub(crate) fn history_recording_revision() -> Option<u64> {
+    if crate::incognito::active() {
+        return None;
+    }
     let settings = settings_lock().read();
     settings.history_enabled.then(|| HISTORY_RECORDING_REVISION.load(Ordering::Relaxed))
 }
@@ -815,7 +822,7 @@ pub struct HistoryEntry {
 }
 
 pub fn history_add(v: &VideoItem) {
-    if !settings_snapshot().history_enabled {
+    if crate::incognito::active() || !settings_snapshot().history_enabled {
         return;
     }
     let result = (|| -> Result<()> {
@@ -885,7 +892,7 @@ fn write_local_progress(conn: &mut Connection, video_id: &str, progress: f64, du
 }
 
 pub fn history_progress(video_id: &str, progress: f64, duration: f64) {
-    if !settings_snapshot().history_enabled || !progress.is_finite() || progress < 0.0 || !duration.is_finite() || duration < 0.0 {
+    if crate::incognito::active() || !settings_snapshot().history_enabled || !progress.is_finite() || progress < 0.0 || !duration.is_finite() || duration < 0.0 {
         return;
     }
     let result = write_local_progress(&mut db().lock(), video_id, progress, duration, chrono::Utc::now().timestamp_millis());
@@ -981,6 +988,9 @@ pub fn playback_position(video_id: &str) -> Option<(f64, f64)> {
 }
 
 pub fn resume_position(video_id: &str) -> Option<f64> {
+    if crate::incognito::active() {
+        return None;
+    }
     let (progress, duration) = playback_position(video_id)?;
     (progress > 10.0 && (duration <= 0.0 || progress < duration - 15.0)).then_some(progress)
 }
@@ -1352,7 +1362,7 @@ mod history_merge_tests {
 // ───────────────────────── search history ─────────────────────────
 
 pub fn search_history_add(q: &str) {
-    if !settings_snapshot().search_history_enabled || q.trim().is_empty() {
+    if crate::incognito::active() || !settings_snapshot().search_history_enabled || q.trim().is_empty() {
         return;
     }
     let _ = db().lock().execute(
@@ -1375,7 +1385,7 @@ pub fn search_history(prefix: &str, limit: usize) -> Vec<String> {
 /// Adds searches made on other devices without moving existing entries;
 /// `at` is when they should sort (older than anything searched here).
 pub fn search_history_merge_remote(q: &str, at: i64) -> bool {
-    if !settings_snapshot().search_history_enabled || q.trim().is_empty() {
+    if crate::incognito::active() || !settings_snapshot().search_history_enabled || q.trim().is_empty() {
         return false;
     }
     db().lock().execute("INSERT OR IGNORE INTO search_history VALUES (?1, ?2)", params![q.trim(), at]).map(|n| n > 0).unwrap_or(false)
@@ -1545,6 +1555,9 @@ pub fn is_playlist_saved(id: &str) -> bool {
 // ───────────────────────── per-channel speed ─────────────────────────
 
 pub fn channel_speed(channel_id: &str) -> Option<f64> {
+    if crate::incognito::active() {
+        return None;
+    }
     db().lock()
         .query_row("SELECT speed FROM channel_speed WHERE channel_id=?1", [channel_id], |r| r.get(0))
         .optional()
@@ -1553,6 +1566,9 @@ pub fn channel_speed(channel_id: &str) -> Option<f64> {
 }
 
 pub fn set_channel_speed(channel_id: &str, speed: f64) {
+    if crate::incognito::active() {
+        return;
+    }
     let _ = db().lock().execute(
         "INSERT INTO channel_speed VALUES (?1, ?2) ON CONFLICT(channel_id) DO UPDATE SET speed=excluded.speed",
         params![channel_id, speed],
@@ -1602,10 +1618,16 @@ pub fn is_filtered(v: &VideoItem, s: &Settings) -> bool {
 
 /// Local like state of a video: 1 liked, -1 disliked, 0 none.
 pub fn rating(video_id: &str) -> i8 {
+    if crate::incognito::active() {
+        return 0;
+    }
     kv_get(&format!("rating:{video_id}")).and_then(|s| s.parse().ok()).unwrap_or(0)
 }
 
 pub fn set_rating(video_id: &str, r: i8) {
+    if crate::incognito::active() {
+        return;
+    }
     kv_set(&format!("rating:{video_id}"), &r.to_string());
 }
 

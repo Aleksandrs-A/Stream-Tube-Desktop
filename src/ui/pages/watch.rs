@@ -200,8 +200,14 @@ impl WatchPage {
     }
 
     fn make_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let signed_in = crate::api::auth::signed_in();
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(translate(if signed_in { "Chat…" } else { "Sign in to chat" })));
+        let placeholder = if crate::incognito::active() {
+            "Turn off Incognito to chat"
+        } else if crate::api::auth::signed_in() {
+            "Chat…"
+        } else {
+            "Sign in to chat"
+        };
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(translate(placeholder)));
         let sub = cx.subscribe_in(&input, window, |this: &mut Self, st, ev: &InputEvent, window, cx| {
             if let InputEvent::PressEnter { .. } = ev {
                 let text = st.read(cx).value().to_string();
@@ -414,7 +420,14 @@ impl WatchPage {
             list = list.child(div().py_2().text_xs().text_color(p.text3).child(translate(e).to_string()));
         }
         let signed_in = crate::api::auth::signed_in();
-        localize_placeholder(&chat.input, if signed_in { "Chat…" } else { "Sign in to chat" }, window, cx);
+        let chat_placeholder = if crate::incognito::active() {
+            "Turn off Incognito to chat"
+        } else if signed_in {
+            "Chat…"
+        } else {
+            "Sign in to chat"
+        };
+        localize_placeholder(&chat.input, chat_placeholder, window, cx);
         let input_row = div()
             .flex()
             .items_center()
@@ -1343,6 +1356,9 @@ impl WatchPage {
                 col = col.child(pill("comment-reload", Some("refresh-cw"), "Reload comments", cx)
                     .on_click(cx.listener(move |this, _, _, cx| this.load_comments(token.clone(), false, cx))));
             }
+        } else if crate::incognito::active() {
+            col = col.child(pill("comment-incognito", Some("incognito"), "Turn off Incognito to post comments", cx)
+                .on_click(|_, _, cx| crate::ui::app::set_incognito(false, cx)));
         } else if !crate::api::web::connected() {
             col = col.child(pill("comment-connect", Some("circle-user"), "Connect to post comments", cx)
                 .on_click(|_, _, cx| crate::ui::app::open_web_sign_in(cx)));
@@ -2147,6 +2163,10 @@ fn vote_count(n: u64) -> String {
 
 /// Likes / dislikes a video locally and on the signed-in account.
 pub(crate) fn set_rating(id: &str, r: i8, cx: &mut App) {
+    if crate::incognito::active() {
+        toast(cx, translate("Turn off Incognito to like or dislike videos"));
+        return;
+    }
     store::set_rating(id, r);
     if crate::api::auth::signed_in() {
         let id = id.to_string();

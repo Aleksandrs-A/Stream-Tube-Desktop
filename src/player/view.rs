@@ -29,7 +29,9 @@ fn playback_error_message(error: &str) -> String {
     }
     let lower = error.to_ascii_lowercase();
     if lower.contains("sign in to confirm") && (lower.contains("not a bot") || lower.contains("your age")) {
-        let msg = if crate::api::web::connected() {
+        let msg = if crate::incognito::active() {
+            "YouTube blocked anonymous playback for this video. Turn off Incognito to play it with your account."
+        } else if crate::api::web::connected() {
             "YouTube requested verification before providing a video stream."
         } else {
             "YouTube blocked anonymous playback for this video. Connect “YouTube watch history” in Settings to play it with your account, or try another network."
@@ -80,6 +82,13 @@ mod playback_error_tests {
         let message = playback_error_message("visionOS: Sign in to confirm you’re not a bot");
         assert!(message.contains("anonymous playback"));
         assert!(message.contains("try another network."));
+    }
+
+    #[::core::prelude::v1::test]
+    fn explains_incognito_anonymous_playback_errors() {
+        let _guard = crate::incognito::TestGuard::enable();
+        let message = playback_error_message("visionOS: Sign in to confirm you’re not a bot");
+        assert!(message.contains("Turn off Incognito"));
     }
 
     #[::core::prelude::v1::test]

@@ -631,29 +631,52 @@ impl SettingsPage {
 
     fn general(&self, cx: &mut Context<Self>) -> Div {
         let s = store::settings_snapshot();
-        let account = crate::api::auth::account().filter(|_| crate::api::auth::signed_in());
-        let account_ctl = if account.is_some() {
+        let incognito = crate::incognito::active();
+        let account = crate::api::auth::stored_account().filter(|_| crate::api::auth::has_stored_account());
+        let account_ctl = if incognito {
+            pill("acct-incognito-off", Some("incognito"), "Turn off Incognito", cx)
+                .on_click(|_, _, cx| crate::ui::app::set_incognito(false, cx))
+        } else if account.is_some() {
             pill("acct-out", Some("log-out"), "Sign out", cx).on_click(|_, _, cx| crate::ui::app::sign_out(cx))
         } else {
             pill("acct-in", Some("circle-user"), "Sign in", cx).on_click(|_, window, cx| crate::ui::app::open_sign_in(window, cx))
         };
-        let account_desc = account.map(|a| a.name).unwrap_or_else(|| t("Personal recommendations, subscriptions, likes and history").into());
+        let account_desc = if incognito {
+            match account {
+                Some(a) => tf!("{0} · Paused while Incognito is on", a.name),
+                None => t("Paused while Incognito is on").into(),
+            }
+        } else {
+            account.map(|a| a.name).unwrap_or_else(|| t("Personal recommendations, subscriptions, likes and history").into())
+        };
         card(cx)
             .child(row_text(t("YouTube account"), &account_desc, account_ctl, cx))
             .child({
-                let (desc, ctl) = match crate::api::web::account_name().filter(|_| crate::api::web::connected()) {
-                    Some(name) => (
-                        tf!("Connected as {0}. Videos you watch here show in your YouTube history and resume where you stopped on your other devices", name),
-                        pill("web-out", Some("unlink"), "Disconnect", cx).on_click(|_, _, cx| crate::ui::app::disconnect_web(cx)),
-                    ),
-                    None if crate::api::auth::signed_in() => (
-                        "Your YouTube sign-in already does this: videos you watch here show in your YouTube history and resume on your phone. A browser session is a fallback for when that stops working".to_string(),
-                        pill("web-in", Some("history"), "Connect", cx).on_click(|_, _, cx| crate::ui::app::open_web_sign_in(cx)),
-                    ),
-                    None => (
-                        "Sign in through your browser so videos you watch here show in your YouTube history and resume on your phone. It also plays age-restricted videos and ones YouTube shows a bot check for".to_string(),
-                        pill("web-in", Some("history"), "Connect", cx).on_click(|_, _, cx| crate::ui::app::open_web_sign_in(cx)),
-                    ),
+                let (desc, ctl) = if incognito {
+                    let desc = match crate::api::web::stored_account_name().filter(|_| crate::api::web::has_stored_session()) {
+                        Some(name) => tf!("{0} · Paused while Incognito is on", name),
+                        None => t("Paused while Incognito is on").into(),
+                    };
+                    (
+                        desc,
+                        pill("web-incognito-off", Some("incognito"), "Turn off Incognito", cx)
+                            .on_click(|_, _, cx| crate::ui::app::set_incognito(false, cx)),
+                    )
+                } else {
+                    match crate::api::web::account_name().filter(|_| crate::api::web::connected()) {
+                        Some(name) => (
+                            tf!("Connected as {0}. Videos you watch here show in your YouTube history and resume where you stopped on your other devices", name),
+                            pill("web-out", Some("unlink"), "Disconnect", cx).on_click(|_, _, cx| crate::ui::app::disconnect_web(cx)),
+                        ),
+                        None if crate::api::auth::signed_in() => (
+                            "Your YouTube sign-in already does this: videos you watch here show in your YouTube history and resume on your phone. A browser session is a fallback for when that stops working".to_string(),
+                            pill("web-in", Some("history"), "Connect", cx).on_click(|_, _, cx| crate::ui::app::open_web_sign_in(cx)),
+                        ),
+                        None => (
+                            "Sign in through your browser so videos you watch here show in your YouTube history and resume on your phone. It also plays age-restricted videos and ones YouTube shows a bot check for".to_string(),
+                            pill("web-in", Some("history"), "Connect", cx).on_click(|_, _, cx| crate::ui::app::open_web_sign_in(cx)),
+                        ),
+                    }
                 };
                 row("YouTube watch history", &desc, ctl, cx)
             })

@@ -61,14 +61,27 @@ fn has_login(c: &BTreeMap<String, String>) -> bool {
     (c.contains_key("SAPISID") || c.contains_key("__Secure-3PAPISID")) && (c.contains_key("SID") || c.contains_key("__Secure-3PSID"))
 }
 
+/// Whether a browser sign-in is stored (even if temporarily masked by Incognito).
+pub fn has_stored_session() -> bool {
+    session().lock().is_some()
+}
+
+/// The stored browser session's account name (even if temporarily masked by Incognito).
+pub fn stored_account_name() -> Option<String> {
+    session().lock().as_ref().and_then(|s| s.account.clone())
+}
+
 /// Whether the browser sign-in is connected.
 pub fn connected() -> bool {
-    session().lock().is_some()
+    !crate::incognito::active() && has_stored_session()
 }
 
 /// The account name the browser session belongs to.
 pub fn account_name() -> Option<String> {
-    session().lock().as_ref().and_then(|s| s.account.clone())
+    if crate::incognito::active() {
+        return None;
+    }
+    stored_account_name()
 }
 
 pub fn disconnect() {
@@ -95,6 +108,9 @@ fn connect(cookies: BTreeMap<String, String>, page_id: Option<String>) -> Result
 /// yt-dlp, in the private profile folder under a name of its own. The caller
 /// deletes it when yt-dlp is done. None when the browser sign-in isn't connected.
 pub fn write_cookies_file() -> Option<PathBuf> {
+    if crate::incognito::active() {
+        return None;
+    }
     use std::sync::atomic::AtomicU64;
     static N: AtomicU64 = AtomicU64::new(0);
     let text = {
@@ -163,6 +179,9 @@ fn sapisid_auth(session: &Session) -> Option<String> {
 
 /// A call to the YouTube website's API as the signed-in user.
 pub(crate) fn session_identity() -> Option<Arc<()>> {
+    if crate::incognito::active() {
+        return None;
+    }
     session().lock().as_ref().map(|connected| connected.identity.clone())
 }
 
@@ -171,6 +190,9 @@ pub(crate) fn is_current_session(identity: &Arc<()>) -> bool {
 }
 
 pub(crate) fn web_call_for_session(identity: &Arc<()>, endpoint: &str, body: Value) -> Result<Value> {
+    if crate::incognito::active() {
+        return Err(anyhow!("browser sign-in not connected"));
+    }
     let connected = session().lock().clone().filter(|connected| Arc::ptr_eq(&connected.identity, identity))
         .ok_or_else(|| anyhow!("browser session changed"))?;
     web_call_with_session(&connected, endpoint, body)
@@ -231,6 +253,9 @@ fn fetch_account_name(session: &Session) -> Result<String> {
 }
 
 fn active_session() -> Option<Arc<Session>> {
+    if crate::incognito::active() {
+        return None;
+    }
     session().lock().clone()
 }
 
@@ -252,6 +277,9 @@ impl HistorySession {
     }
 
     pub(super) fn if_current<T>(&self, f: impl FnOnce() -> T) -> Option<T> {
+        if crate::incognito::active() {
+            return None;
+        }
         let active = session().lock();
         active.as_ref().filter(|s| Arc::ptr_eq(s, &self.0)).map(|_| f())
     }
