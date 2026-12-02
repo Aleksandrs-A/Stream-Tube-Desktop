@@ -1646,12 +1646,13 @@ impl WatchPage {
             (id, title, channel, r.queue.clone(), r.queue_pos)
         };
         let width = ui.content_width.max(px(320.));
-        // the page area: the window minus the top bar and the music bar
-        let height = (ui.viewport.height - px(56. + music::BAR_HEIGHT)).max(px(240.));
+        // the page area: the window minus the top bar, tab bar (when shown) and music bar
+        let top_chrome = 56. + if ui.tab_bar_open { crate::ui::app::TAB_BAR_HEIGHT } else { 0. };
+        let height = (ui.viewport.height - px(top_chrome + music::BAR_HEIGHT)).max(px(240.));
         let two_col = width > px(900.);
         let side_w = if two_col { px(440.) } else { width };
         let art_w = if two_col { width - side_w - px(48.) } else { width };
-        let art_h = height - px(48. + 56. + 72.);
+        let art_h = (height - px(48. + 56. + 72.)).max(px(64.));
 
         let segment = |label: &'static str, video: bool| {
             let active = m.video == video;

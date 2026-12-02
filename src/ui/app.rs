@@ -57,12 +57,14 @@ pub struct UiState {
     /// fullscreen layout inside the window, without OS fullscreen
     pub windowed: bool,
     pub sidebar_open: bool,
+    pub tab_bar_open: bool,
     pub content_width: Pixels,
     pub viewport: Size<Pixels>,
 }
 impl Global for UiState {}
 
 const COLLAPSED_SIDEBAR_WIDTH: f32 = 88.0;
+pub const TAB_BAR_HEIGHT: f32 = 38.0;
 
 pub struct AppHandle(pub WeakEntity<AppView>);
 impl Global for AppHandle {}
@@ -1821,8 +1823,12 @@ impl AppView {
         }
     }
 
+    fn tab_bar_visible(&self) -> bool {
+        self.tabs.len() >= 2 || store::settings_snapshot().always_show_tab_bar
+    }
+
     fn render_tabs(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.tabs.len() < 2 && !store::settings_snapshot().always_show_tab_bar {
+        if !self.tab_bar_visible() {
             return None;
         }
         let p = pal(cx);
@@ -1832,7 +1838,7 @@ impl AppView {
             .flex_none()
             .items_center()
             .gap_1()
-            .h(px(38.))
+            .h(px(TAB_BAR_HEIGHT))
             .px_3()
             .bg(p.bg)
             .border_b_1()
@@ -3884,11 +3890,13 @@ impl Render for AppView {
         let is_shorts = matches!(self.route, Route::Shorts(_));
         // only on a change: writing a global notifies its observers, this view among them
         let vp = window.viewport_size();
+        let tab_bar_open = self.tab_bar_visible();
         let ui = *cx.global::<UiState>();
-        if ui.viewport != vp || ui.shorts != is_shorts {
+        if ui.viewport != vp || ui.shorts != is_shorts || ui.tab_bar_open != tab_bar_open {
             let ui = cx.global_mut::<UiState>();
             ui.viewport = vp;
             ui.shorts = is_shorts;
+            ui.tab_bar_open = tab_bar_open;
         }
         let fullscreen = ui.fullscreen && (is_watch || is_shorts);
         let mut root = div()
