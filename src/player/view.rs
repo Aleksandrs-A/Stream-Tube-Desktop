@@ -1350,6 +1350,7 @@ impl PlayerView {
                         .border_2()
                         .border_color(white())
                         .bg(black())
+                        .shadow_lg()
                         .child(
                             img(SharedString::from(url))
                                 .absolute()
@@ -1364,6 +1365,7 @@ impl PlayerView {
             let b = self.seek_bounds.get();
             let half = box_w / 2.;
             let x = (b.size.width * (t / duration.max(0.001)) as f32).max(half).min((b.size.width - half).max(half));
+            let pill_bg = hsla(0., 0., 0., 0.78);
             div()
                 .absolute()
                 .bottom(px(if show_heatmap { 102. } else { 70. }))
@@ -1374,7 +1376,22 @@ impl PlayerView {
                 .gap_1()
                 .w(box_w)
                 .children(sb_el)
-                .when_some(chap, |d, c| d.child(div().text_sm().text_color(white()).font_weight(FontWeight::MEDIUM).truncate().max_w_full().child(c)))
+                .when_some(chap, |d, c| {
+                    d.child(
+                        div()
+                            .px_2()
+                            .py_0p5()
+                            .rounded_md()
+                            .bg(pill_bg)
+                            .shadow_md()
+                            .text_xs()
+                            .text_color(white())
+                            .font_weight(FontWeight::MEDIUM)
+                            .truncate()
+                            .max_w_full()
+                            .child(c),
+                    )
+                })
                 .when(!sb_labels.is_empty(), |d| {
                     d.child(
                         div()
@@ -1391,14 +1408,26 @@ impl PlayerView {
                                     .px_2()
                                     .py_0p5()
                                     .rounded_full()
-                                    .bg(hsla(0., 0., 0., 0.65))
+                                    .bg(pill_bg)
+                                    .shadow_md()
                                     .max_w_full()
                                     .child(div().flex_none().size_2().rounded_full().bg(rgb(color)))
                                     .child(div().text_xs().text_color(white()).font_weight(FontWeight::MEDIUM).truncate().child(translate(name)))
                             })),
                     )
                 })
-                .child(div().text_sm().text_color(white()).font_weight(FontWeight::MEDIUM).child(format_duration(t as u64)))
+                .child(
+                    div()
+                        .px_2()
+                        .py_0p5()
+                        .rounded_md()
+                        .bg(pill_bg)
+                        .shadow_md()
+                        .text_xs()
+                        .text_color(white())
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(format_duration(t as u64)),
+                )
         });
 
         let pp = self.player.clone();
