@@ -114,6 +114,7 @@ struct Shown {
     can_next: bool,
     chapters: usize,
     segments: usize,
+    buffered: Vec<(u64, u64)>,
 }
 
 impl Shown {
@@ -129,6 +130,11 @@ impl Shown {
             can_next: p.queue_pos.is_some_and(|i| i + 1 < p.queue.len()) || p.autoplay_next.is_some(),
             chapters: p.chapters.len(),
             segments: p.segments.len(),
+            buffered: p
+                .buffered_ranges()
+                .into_iter()
+                .map(|(a, b)| (a.max(0.0) as u64, b.max(0.0) as u64))
+                .collect(),
         }
     }
 }
@@ -311,6 +317,18 @@ impl Render for MusicBar {
                     cx.notify();
                 }
             }))
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                if this.drag_seek.is_some() {
+                    return;
+                }
+                if let Some(sb) = this.track.get() {
+                    let next = Some(frac_in(sb, ev.position.x));
+                    if this.hover_frac != next {
+                        this.hover_frac = next;
+                        cx.notify();
+                    }
+                }
+            }))
             .child(canvas(move |b, _, _| track.set(Some(b)), |_, _, _, _| {}).absolute().size_full())
             .child(div().absolute().left_0().right_0().top(px(7. - base_h / 2.)).child(bar))
             .on_mouse_down(
@@ -480,6 +498,45 @@ impl Render for MusicBar {
             }))
             .child(button("music-exit", "x", px(16.), p.text3, cx).on_click(|_, _, cx| set(false, cx)));
 
+        let drag_capture = self.drag_seek.is_some().then(|| {
+            let entity = cx.entity().downgrade();
+            let track = self.track.clone();
+            canvas(
+                |_, _, _| (),
+                move |_, _, window, _| {
+                    let entity_move = entity.clone();
+                    let track_move = track.clone();
+                    window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
+                        if !phase.capture() {
+                            return;
+                        }
+                        let _ = entity_move.update(cx, |this, cx| {
+                            if this.drag_seek.is_none() {
+                                return;
+                            }
+                            if ev.pressed_button != Some(MouseButton::Left) {
+                                this.finish_drag(cx);
+                            } else if let Some(sb) = track_move.get() {
+                                let f = frac_in(sb, ev.position.x);
+                                this.drag_seek = Some(f);
+                                this.hover_frac = Some(f);
+                                cx.notify();
+                            }
+                        });
+                    });
+                    let entity_up = entity.clone();
+                    window.on_mouse_event(move |ev: &MouseUpEvent, phase, _, cx| {
+                        if !phase.capture() || ev.button != MouseButton::Left {
+                            return;
+                        }
+                        let _ = entity_up.update(cx, |this, cx| this.finish_drag(cx));
+                    });
+                },
+            )
+            .absolute()
+            .size_0()
+        });
+
         div()
             .id("music-bar")
             .relative()
@@ -498,16 +555,7 @@ impl Render for MusicBar {
                 }
             }))
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
-                if this.drag_seek.is_some() && ev.pressed_button != Some(MouseButton::Left) {
-                    this.finish_drag(cx);
-                }
                 if this.drag_seek.is_some() {
-                    if let Some(sb) = this.track.get() {
-                        let f = frac_in(sb, ev.position.x);
-                        this.drag_seek = Some(f);
-                        this.hover_frac = Some(f);
-                        cx.notify();
-                    }
                     return;
                 }
                 let next_hover = this.track.get().and_then(|sb| {
@@ -521,6 +569,7 @@ impl Render for MusicBar {
             }))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| this.finish_drag(cx)))
             .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, cx| this.finish_drag(cx)))
+            .children(drag_capture)
             .children(preview)
             .child(progress)
             .child(transport)

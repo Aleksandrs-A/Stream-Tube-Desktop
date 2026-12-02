@@ -2230,14 +2230,17 @@ pub(crate) fn visible_sb_spans(
     if !enabled || duration <= 0.0 {
         return Vec::new();
     }
+    const MIN_W: f32 = 0.004;
     let mut spans: Vec<SbBarSpan> = segments
         .iter()
-        .filter(|s| actions.get(&s.category).is_some_and(|a| a != "off"))
+        .filter(|s| actions.get(&s.category).is_some_and(|a| a != "off") && s.start <= duration && s.end >= 0.0)
         .map(|s| {
-            let w = (((s.end - s.start).max(0.0) / duration) as f32).clamp(0.004, 1.0);
-            let start = (s.start / duration).clamp(0.0, 1.0) as f32;
-            let end = (start + w).min(1.0);
-            let start = (end - w).max(0.0);
+            let mut start = ((s.start / duration) as f32).clamp(0.0, 1.0);
+            let mut end = ((s.end / duration) as f32).clamp(start, 1.0);
+            if end - start < MIN_W {
+                end = (start + MIN_W).min(1.0);
+                start = (end - MIN_W).max(0.0);
+            }
             SbBarSpan { start, end, color: services::sponsor_category_color(&s.category), category: s.category.clone() }
         })
         .collect();
@@ -2413,6 +2416,24 @@ mod seekbar_tests {
         assert_eq!(labels.len(), 2);
         assert_eq!(labels[0].1, "Highlight");
         assert_eq!(labels[1].1, "Sponsor");
+    }
+
+    #[test]
+    fn sb_spans_clip_end_without_shifting_start() {
+        let segs = vec![
+            Segment { category: "outro".into(), action: "skip".into(), start: 90.0, end: 110.0, uuid: "1".into() },
+            Segment { category: "poi_highlight".into(), action: "show".into(), start: 100.0, end: 100.0, uuid: "2".into() },
+        ];
+        let mut actions = HashMap::new();
+        actions.insert("outro".into(), "skip".into());
+        actions.insert("poi_highlight".into(), "show".into());
+
+        let spans = visible_sb_spans(&segs, 100.0, true, &actions);
+        assert_eq!(spans.len(), 2);
+        assert!((spans[0].start - 0.9).abs() < 1e-6);
+        assert!((spans[0].end - 1.0).abs() < 1e-6);
+        assert!((spans[1].start - 0.996).abs() < 1e-6);
+        assert!((spans[1].end - 1.0).abs() < 1e-6);
     }
 
     #[test]
