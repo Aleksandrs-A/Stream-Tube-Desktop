@@ -1052,7 +1052,35 @@ impl SettingsPage {
             )
             .child(
                 card(cx)
-                    .child(row("Blocked channels", "", div(), cx))
+                    .child(row(
+                        "Blocked channels",
+                        "",
+                        pill("imp-freetube-hidden", Some("upload"), "Import from FreeTube", cx).on_click(|_, _, cx| {
+                            let rx = cx.prompt_for_paths(PathPromptOptions {
+                                files: true,
+                                directories: false,
+                                multiple: false,
+                                prompt: Some(t("Choose FreeTube's settings.db").into()),
+                            });
+                            cx.spawn(async move |cx| {
+                                if let Ok(Ok(Some(paths))) = rx.await {
+                                    if let Some(path) = paths.into_iter().next() {
+                                        let res = blocking(move || crate::import::import_freetube_blocked_channels(&path)).await;
+                                        let _ = cx.update(|cx| match res {
+                                            Ok(n) if n > 0 => {
+                                                toast(cx, tf!("Imported {0} blocked channels", n));
+                                                cx.refresh_windows();
+                                            }
+                                            Ok(_) => toast(cx, t("No new blocked channels in this file")),
+                                            Err(e) => toast(cx, tf!("Import failed: {0}", e)),
+                                        });
+                                    }
+                                }
+                            })
+                            .detach();
+                        }),
+                        cx,
+                    ))
                     .child(div().py_2().child(if s.blocked_channels.is_empty() { div().text_xs().text_color(p.text2).child(t("None")).into_any_element() } else { chans.into_any_element() })),
             )
             .child(
