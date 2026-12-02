@@ -1997,6 +1997,12 @@ impl AppView {
             if cx.global::<UiState>().fullscreen && !matches!(self.route, Route::Watch { .. } | Route::Shorts(_)) {
                 toggle_fullscreen(window, cx);
             }
+            if let Route::Watch { id, .. } = &self.route {
+                let playing = player(cx).read(cx).video.as_ref().map(|v| v.id.clone());
+                if playing.as_deref() != Some(id.as_str()) {
+                    self.page = build_page(&self.route.clone(), window, cx);
+                }
+            }
             window.set_window_title(&format!("{} - Stream Tube", self.route.title()));
             cx.notify();
         }
@@ -2672,6 +2678,7 @@ impl AppView {
         localize_placeholder(&self.search, "Search or paste a YouTube link", window, cx);
         let p = pal(cx);
         let can_back = !self.history.is_empty();
+        let can_forward = !self.forward.is_empty();
         let suggestions = if self.show_suggestions { self.all_suggestions() } else { Vec::new() };
         let hist: std::collections::HashSet<String> = self.history_suggestions.iter().cloned().collect();
         let sel = self.sel_suggestion;
@@ -2702,7 +2709,16 @@ impl AppView {
                             .when(!can_back, |d| d.opacity(0.35))
                             .on_click(cx.listener(|this, _, window, cx| this.back(window, cx))),
                     )
+                    .child(
+                        icon_button("forward", "arrow-right", cx)
+                            .when(!can_forward, |d| d.opacity(0.35))
+                            .on_click(cx.listener(|this, _, window, cx| this.forward(window, cx))),
+                    )
                     .child(icon_button("refresh", "rotate-cw", cx).on_click(cx.listener(|this, _, window, cx| this.refresh(window, cx))))
+                    .child(
+                        icon_button("new-tab", "plus", cx)
+                            .on_click(cx.listener(|this, _, window, cx| this.new_tab(Route::Home, true, window, cx))),
+                    )
                     .child(
                         div()
                             .id("logo")
