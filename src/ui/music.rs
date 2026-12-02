@@ -151,7 +151,7 @@ pub struct MusicBar {
     /// Where the progress strip is, to turn clicks and drags into a position.
     track: Rc<Cell<Option<Bounds<Pixels>>>>,
     hover_frac: Option<f32>,
-    drag_seek: Option<f32>,
+    drag_seek: Option<(EntityId, String, f32)>,
     hovering: bool,
     track_hovering: bool,
     _subs: Vec<Subscription>,
@@ -179,12 +179,17 @@ impl MusicBar {
 
     fn finish_drag(&mut self, cx: &mut Context<Self>) {
         let mut changed = false;
-        if let Some(f) = self.drag_seek.take() {
-            player(cx).update(cx, |p, cx| {
-                let to = f as f64 * p.duration;
-                p.seek_interactive(to);
-                cx.notify();
-            });
+        if let Some((drag_player, drag_video, f)) = self.drag_seek.take() {
+            let active = player(cx);
+            if active.entity_id() == drag_player {
+                active.update(cx, |p, cx| {
+                    if p.video.as_ref().is_some_and(|v| v.id == drag_video) {
+                        let to = f as f64 * p.duration;
+                        p.seek_interactive(to);
+                        cx.notify();
+                    }
+                });
+            }
             changed = true;
         }
         if !self.hovering && !self.track_hovering && self.hover_frac.take().is_some() {
@@ -195,18 +200,34 @@ impl MusicBar {
         }
     }
 
+    fn cancel_drag(&mut self) -> bool {
+        let mut changed = self.drag_seek.take().is_some();
+        if !self.hovering && !self.track_hovering && self.hover_frac.take().is_some() {
+            changed = true;
+        }
+        changed
+    }
+
     fn follow(&mut self, cx: &mut Context<Self>) {
         let active = player(cx);
         if self.observing.as_ref().map(|(id, _)| *id) != Some(active.entity_id()) {
             let sub = cx.observe(&active, |this, _, cx| this.changed(cx));
             self.observing = Some((active.entity_id(), sub));
+            let cancelled = self.cancel_drag();
             self.changed(cx);
+            if cancelled {
+                cx.notify();
+            }
         }
     }
 
     fn changed(&mut self, cx: &mut Context<Self>) {
         let shown = Shown::of(player(cx).read(cx), on(cx));
-        if self.shown.as_ref() != Some(&shown) {
+        let prev_video = self.shown.as_ref().and_then(|s| s.video.as_ref().map(|v| v.0.as_str()));
+        let next_video = shown.video.as_ref().map(|v| v.0.as_str());
+        let drag_invalid = !shown.on || prev_video != next_video;
+        let cancelled = if drag_invalid { self.cancel_drag() } else { false };
+        if self.shown.as_ref() != Some(&shown) || cancelled {
             self.shown = Some(shown);
             cx.notify();
         }
@@ -238,8 +259,9 @@ impl Render for MusicBar {
             let pl = player(cx).read(cx);
             (pl.duration.max(0.0), pl.time.max(0.0), pl.segments.clone(), pl.chapters.clone(), pl.buffered_ranges())
         };
-        let shown_time = self.drag_seek.map(|f| f as f64 * duration).unwrap_or(time);
-        let frac = self.drag_seek.unwrap_or_else(|| if duration > 0.0 { (time / duration).clamp(0.0, 1.0) as f32 } else { 0.0 });
+        let drag_frac = self.drag_seek.as_ref().map(|&(_, _, f)| f);
+        let shown_time = drag_frac.map(|f| f as f64 * duration).unwrap_or(time);
+        let frac = drag_frac.unwrap_or_else(|| if duration > 0.0 { (time / duration).clamp(0.0, 1.0) as f32 } else { 0.0 });
         let hover = self.hover_frac.filter(|_| duration > 0.0 && (self.hovering || self.track_hovering || self.drag_seek.is_some()));
         let active = hover.is_some() || self.drag_seek.is_some();
         let hover_t = hover.map(|h| h as f64 * duration);
@@ -336,8 +358,10 @@ impl Render for MusicBar {
                 cx.listener(|this, ev: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();
                     let Some(b) = this.track.get() else { return };
+                    let active = player(cx);
+                    let Some(video_id) = active.read(cx).video.as_ref().map(|v| v.id.clone()) else { return };
                     let f = frac_in(b, ev.position.x);
-                    this.drag_seek = Some(f);
+                    this.drag_seek = Some((active.entity_id(), video_id, f));
                     this.hover_frac = Some(f);
                     cx.notify();
                 }),
@@ -518,7 +542,9 @@ impl Render for MusicBar {
                                 this.finish_drag(cx);
                             } else if let Some(sb) = track_move.get() {
                                 let f = frac_in(sb, ev.position.x);
-                                this.drag_seek = Some(f);
+                                if let Some((_, _, ref mut frac)) = this.drag_seek {
+                                    *frac = f;
+                                }
                                 this.hover_frac = Some(f);
                                 cx.notify();
                             }
