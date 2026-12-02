@@ -1677,10 +1677,19 @@ impl WatchPage {
             .child(pill("music-leave", Some("x"), "Leave music mode", cx).on_click(|_, _, cx| music::set(false, cx)));
         let art = if m.video {
             let w = art_w.min(art_h * (16. / 9.));
-            div().w(w).h(w * (9. / 16.)).rounded_xl().overflow_hidden().bg(black()).child(crate::ui::slot::player_slot(cx))
+            div().w(w).h(w * (9. / 16.)).rounded_xl().overflow_hidden().bg(black()).child(crate::ui::slot::player_slot(cx)).into_any_element()
         } else {
             let size = art_w.min(art_h).min(px(720.));
-            div().size(size).rounded_xl().overflow_hidden().bg(p.surface).shadow_2xl().child(music::cover(&id, px(12.)))
+            div()
+                .id("music-cover")
+                .size(size)
+                .rounded_xl()
+                .overflow_hidden()
+                .bg(p.surface)
+                .shadow_2xl()
+                .on_scroll(|ev, _, cx| music::scroll_volume(ev, cx))
+                .child(music::cover(&id, px(12.)))
+                .into_any_element()
         };
         let left = div()
             .flex()

@@ -1758,18 +1758,22 @@ impl Player {
         self.save_volume();
     }
 
-    pub(super) fn set_volume_live(&mut self, v: f64) {
+    pub(crate) fn set_volume_live(&mut self, v: f64) {
         let v = v.clamp(0.0, 150.0);
         self.volume = v;
+        let unmute = self.muted && v > 0.0;
+        if unmute {
+            self.muted = false;
+        }
         if let Some(m) = &self.mpv {
             m.set_f64("volume", v);
-            if self.muted && v > 0.0 {
+            if unmute && !self.muted_by_sb {
                 m.set_flag("mute", false);
             }
         }
     }
 
-    pub(super) fn save_volume(&self) {
+    pub(crate) fn save_volume(&self) {
         let value = self.volume.min(100.0);
         if store::settings_snapshot().volume != value {
             store::update_settings(|s| s.volume = value);

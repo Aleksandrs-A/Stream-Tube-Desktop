@@ -1051,7 +1051,15 @@ fn context_items(player: &Entity<Player>, pip: bool, cx: &App) -> Vec<crate::ui:
         }));
     }
     let music = crate::ui::music::on(cx);
-    items.push(MenuItem::new("music", translate("Music mode"), move |_, cx| crate::ui::music::set(!music, cx)).checked(music));
+    items.push(
+        MenuItem::new("music", translate("Music mode"), move |window, cx| {
+            if !music {
+                crate::ui::app::exit_fullscreen(window, cx);
+            }
+            crate::ui::music::set(!music, cx);
+        })
+        .checked(music),
+    );
     if !pip {
         items.push(MenuItem::new(if fill { "shrink" } else { "expand" }, translate(if fill { "Exit full window" } else { "Fill the window" }), |window, cx| {
             crate::ui::app::toggle_windowed_fullscreen(window, cx);
