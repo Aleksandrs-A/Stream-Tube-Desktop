@@ -411,6 +411,7 @@ impl Render for PlayerView {
             .overflow_hidden()
             .when(mini, |d| d.rounded_t(radius))
             .when(round_all, |d| d.rounded_xl())
+            .when(self.drag_seek.is_some(), |d| d.cursor_pointer())
             .bg(black())
             .child({
                 let cell = self.root_bounds.clone();
@@ -1319,16 +1320,6 @@ impl PlayerView {
                 .bg(accent)
                 .when(!active, |d| d.invisible()),
         );
-        let bar = bar.on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|this, ev: &MouseDownEvent, _, cx| {
-                cx.stop_propagation();
-                let f = Self::frac_in(this.seek_bounds.get(), ev.position.x);
-                this.drag_seek = Some(f);
-                this.hover_frac = Some(f);
-                cx.notify();
-            }),
-        );
 
         // hover preview: storyboard frame, chapter title, SponsorBlock category, time
         let preview = hover.zip(hover_t).map(|(h, t)| {
@@ -1725,7 +1716,7 @@ impl PlayerView {
             .flex()
             .flex_col()
             .px_3()
-            .pt_10()
+            .pt(px(36.))
             .rounded_b_xl()
             .bg(linear_gradient(
                 0.,
@@ -1748,7 +1739,19 @@ impl PlayerView {
             .child(
                 div()
                     .id("seek-wrap")
-                    .py_2()
+                    .pt(px(12.))
+                    .pb(px(8.))
+                    .cursor_pointer()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            let f = Self::frac_in(this.seek_bounds.get(), ev.position.x);
+                            this.drag_seek = Some(f);
+                            this.hover_frac = Some(f);
+                            cx.notify();
+                        }),
+                    )
                     // the click is the bar's release; it's kept from the pause layer,
                     // so the seek it ends is finished here
                     .on_click(cx.listener(|this, _, _, cx| {
