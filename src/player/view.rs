@@ -229,6 +229,8 @@ pub struct PlayerView {
     area: Rc<Cell<Bounds<Pixels>>>,
     /// the annotation under the pointer (shows a highlight's rollover text)
     hover_annotation: Option<String>,
+    /// whether the controls were showing at the last render (see `render`)
+    controls_shown: bool,
     _sub: Subscription,
 }
 
@@ -260,6 +262,7 @@ impl PlayerView {
             pip_move_echo: false,
             area: Rc::new(Cell::new(Bounds::default())),
             hover_annotation: None,
+            controls_shown: true,
             _sub: sub,
         }
     }
@@ -353,6 +356,14 @@ impl Render for PlayerView {
         let pl = self.player.read(cx);
         let mini = self.mini;
         let paused = pl.paused;
+        // The pointer goes with the controls while it's over the video. Not only
+        // when poke's timer fires: unpausing or closing the menu with the keyboard
+        // hides the controls too, without a mouse move to start a timer (#381).
+        let shown = self.controls_visible(paused);
+        if self.controls_shown && !shown && self.hovering && !mini {
+            hide_pointer_until_moved();
+        }
+        self.controls_shown = shown;
         let time = self.drag_seek.map(|f| f as f64 * pl.duration).unwrap_or(pl.time);
         let duration = pl.duration;
         let frame = pl.frame.clone();
@@ -1821,7 +1832,8 @@ impl PlayerView {
             .flex_col()
             .px_3()
             .pt(px(36.))
-            .rounded_b_xl()
+            // only where the video itself has rounded corners (#377)
+            .when(!self.pip && !ui.fullscreen && !ui.windowed && !st.theater_mode, |d| d.rounded_b_xl())
             .bg(linear_gradient(
                 0.,
                 linear_color_stop(

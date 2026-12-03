@@ -203,6 +203,24 @@ pub fn navigate(route: Route, window: &mut Window, cx: &mut App) {
 }
 
 /// Opens a page in a new tab, in the background unless `switch` is set.
+/// Video and channel titles seen this session, by id, for tab labels.
+static KNOWN_TITLES: std::sync::LazyLock<parking_lot::Mutex<std::collections::HashMap<String, String>>> =
+    std::sync::LazyLock::new(Default::default);
+
+pub(crate) fn remember_title(id: &str, title: &str) {
+    if id.is_empty() || title.trim().is_empty() {
+        return;
+    }
+    let mut titles = KNOWN_TITLES.lock();
+    if titles.get(id).map(String::as_str) != Some(title) {
+        titles.insert(id.to_owned(), title.to_owned());
+    }
+}
+
+fn known_title(id: &str) -> Option<String> {
+    KNOWN_TITLES.lock().get(id).cloned()
+}
+
 pub fn open_in_new_tab(route: Route, switch: bool, window: &mut Window, cx: &mut App) {
     if let Some(app) = cx.try_global::<AppHandle>().and_then(|h| h.0.upgrade()) {
         app.update(cx, |a, cx| a.new_tab(route, switch, window, cx));
@@ -369,15 +387,32 @@ pub enum MenuContent {
 pub struct OpenMenu(pub Option<(Point<Pixels>, MenuContent)>);
 impl Global for OpenMenu {}
 
-pub fn open_menu(pos: Point<Pixels>, items: Vec<MenuItem>, _window: &mut Window, cx: &mut App) {
+/// The window a menu was opened in: the floating picture-in-picture window draws
+/// its own menus, at the pointer, instead of the main window drawing them (#280).
+#[derive(Default)]
+pub struct MenuWindow(pub Option<AnyWindowHandle>);
+impl Global for MenuWindow {}
+
+pub fn open_menu(pos: Point<Pixels>, items: Vec<MenuItem>, window: &mut Window, cx: &mut App) {
+    cx.set_global(MenuWindow(Some(window.window_handle())));
     cx.set_global(OpenMenu(Some((pos, MenuContent::Items(items)))));
     cx.refresh_windows();
 }
 
 /// Opens the video's right-click menu, styled like youtube.com's player menu.
-pub fn open_player_menu(pos: Point<Pixels>, items: Vec<MenuItem>, _window: &mut Window, cx: &mut App) {
+pub fn open_player_menu(pos: Point<Pixels>, items: Vec<MenuItem>, window: &mut Window, cx: &mut App) {
+    cx.set_global(MenuWindow(Some(window.window_handle())));
     cx.set_global(OpenMenu(Some((pos, MenuContent::Player(items)))));
     cx.refresh_windows();
+}
+
+/// Whether `window` draws the open menu: the one it was opened in, or the main
+/// window when that isn't known.
+fn menu_belongs_to(window: &Window, cx: &App) -> bool {
+    match cx.try_global::<MenuWindow>().and_then(|m| m.0) {
+        Some(owner) => owner == window.window_handle(),
+        None => Some(window.window_handle()) != crate::ui::pip::handle(cx),
+    }
 }
 
 pub enum Dialog {
@@ -1779,13 +1814,26 @@ impl AppView {
     }
 
     /// A short name for a tab's page.
-    fn tab_label(route: &Route, cx: &App) -> String {
+    /// A tab's label. A background tab's video isn't the one playing, and a channel
+    /// may not be subscribed: both fall back to the titles seen this session (#386).
+    fn tab_label(route: &Route, tab_player: Option<&Entity<Player>>, cx: &App) -> String {
         match route {
             Route::Watch { id, .. } => {
-                let p = player(cx).read(cx);
-                p.video.as_ref().filter(|v| &v.id == id && !v.title.is_empty()).map(|v| v.title.clone()).unwrap_or_else(|| t("Video").into())
+                let playing = |p: &Entity<Player>| {
+                    p.read(cx).video.as_ref().filter(|v| &v.id == id && !v.title.is_empty()).map(|v| v.title.clone())
+                };
+                let title = playing(&player(cx)).or_else(|| tab_player.and_then(playing));
+                if let Some(title) = &title {
+                    remember_title(id, title);
+                }
+                title.or_else(|| known_title(id)).unwrap_or_else(|| t("Video").into())
             }
-            Route::Channel(id) => store::subscriptions().into_iter().find(|s| &s.channel_id == id).map(|s| s.name).unwrap_or_else(|| t("Channel").into()),
+            Route::Channel(id) => store::subscriptions()
+                .into_iter()
+                .find(|s| &s.channel_id == id)
+                .map(|s| s.name)
+                .or_else(|| known_title(id))
+                .unwrap_or_else(|| t("Channel").into()),
             r => r.title(),
         }
     }
@@ -1850,7 +1898,7 @@ impl AppView {
             let pinned = self.tabs[i].pinned;
             let route = if active { self.route.clone() } else { self.tabs[i].route.clone() };
             let id = self.tabs[i].id;
-            let label = Self::tab_label(&route, cx);
+            let label = Self::tab_label(&route, self.tabs[i].player.as_ref(), cx);
             strip = strip.child(
                 div()
                     .id(("tab", id))
@@ -3367,62 +3415,8 @@ impl AppView {
         cx.notify();
     }
 
-    fn render_menu(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let p = pal(cx);
-        let (pos, content) = cx.global::<OpenMenu>().0.clone()?;
-        if let MenuContent::Player(items) = content {
-            return Some(player_menu(pos, items));
-        }
-        let body = match content {
-            MenuContent::View(view) => view.into_any_element(),
-            MenuContent::Player(_) => unreachable!(),
-            MenuContent::Items(items) => div()
-                .children(items.into_iter().enumerate().map(|(i, it)| {
-                    let act = it.action.clone();
-                    div()
-                        .id(SharedString::from(format!("mi-{i}")))
-                        .flex()
-                        .items_center()
-                        .gap_4()
-                        .px_4()
-                        .h_9()
-                        .cursor_pointer()
-                        .text_sm()
-                        .text_color(p.text)
-                        .hover(move |s| s.bg(p.hover))
-                        .child(icon(it.icon).size_5().text_color(p.text))
-                        .child(it.label.clone())
-                        .on_click(move |_, window, cx| {
-                            cx.set_global(OpenMenu(None));
-                            act(window, cx);
-                            cx.refresh_windows();
-                        })
-                }))
-                .into_any_element(),
-        };
-        Some(
-            deferred(
-                anchored().position(pos).snap_to_window_with_margin(px(8.)).child(
-                    div()
-                        .id("ctx-menu")
-                        .occlude()
-                        .min_w(px(240.))
-                        .py_2()
-                        .rounded_xl()
-                        .bg(p.surface2)
-                        .border_1()
-                        .border_color(p.border)
-                        .shadow_xl()
-                        .on_mouse_down_out(|_, _, cx| {
-                            cx.set_global(OpenMenu(None));
-                            cx.refresh_windows();
-                        })
-                        .child(body),
-                ),
-            )
-            .with_priority(3)
-            .into_any_element(),
-        )
+    fn render_menu(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        menu_element(window, cx)
     }
 
     fn render_update(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -4067,7 +4061,7 @@ impl Render for AppView {
             root = root.children(self.render_drawer(cx).map(deferred));
         }
         root = root.children(self.render_dl_panel(cx));
-        root = root.children(self.render_menu(cx)).children(self.render_dialog(cx)).child(deferred(self.render_toasts(cx)).with_priority(5));
+        root = root.children(self.render_menu(window, cx)).children(self.render_dialog(cx)).child(deferred(self.render_toasts(cx)).with_priority(5));
         root
     }
 }
@@ -4365,7 +4359,73 @@ fn load_mini_geom() -> (f32, f32, f32) {
 
 /// youtube.com's player menu: dark and translucent, rounded, 40 px rows with a
 /// 24 px icon, and a switch-like checkbox at the end of on/off rows.
-fn player_menu(pos: Point<Pixels>, items: Vec<MenuItem>) -> AnyElement {
+/// The open menu, drawn in the window it was opened in. A long menu scrolls
+/// rather than running off a small window (the picture-in-picture one).
+pub(crate) fn menu_element(window: &Window, cx: &App) -> Option<AnyElement> {
+    if !menu_belongs_to(window, cx) {
+        return None;
+    }
+    let p = pal(cx);
+    let max_h = (window.viewport_size().height - px(16.)).max(px(80.));
+    let (pos, content) = cx.global::<OpenMenu>().0.clone()?;
+    if let MenuContent::Player(items) = content {
+        return Some(player_menu(pos, items, max_h));
+    }
+    let body = match content {
+        MenuContent::View(view) => view.into_any_element(),
+        MenuContent::Player(_) => unreachable!(),
+        MenuContent::Items(items) => div()
+            .children(items.into_iter().enumerate().map(|(i, it)| {
+                let act = it.action.clone();
+                div()
+                    .id(SharedString::from(format!("mi-{i}")))
+                    .flex()
+                    .items_center()
+                    .gap_4()
+                    .px_4()
+                    .h_9()
+                    .cursor_pointer()
+                    .text_sm()
+                    .text_color(p.text)
+                    .hover(move |s| s.bg(p.hover))
+                    .child(icon(it.icon).size_5().text_color(p.text))
+                    .child(it.label.clone())
+                    .on_click(move |_, window, cx| {
+                        cx.set_global(OpenMenu(None));
+                        act(window, cx);
+                        cx.refresh_windows();
+                    })
+            }))
+            .into_any_element(),
+    };
+    Some(
+        deferred(
+            anchored().position(pos).snap_to_window_with_margin(px(8.)).child(
+                div()
+                    .id("ctx-menu")
+                    .occlude()
+                    .min_w(px(240.))
+                    .max_h(max_h)
+                    .overflow_y_scroll()
+                    .py_2()
+                    .rounded_xl()
+                    .bg(p.surface2)
+                    .border_1()
+                    .border_color(p.border)
+                    .shadow_xl()
+                    .on_mouse_down_out(|_, _, cx| {
+                        cx.set_global(OpenMenu(None));
+                        cx.refresh_windows();
+                    })
+                    .child(body),
+            ),
+        )
+        .with_priority(3)
+        .into_any_element(),
+    )
+}
+
+fn player_menu(pos: Point<Pixels>, items: Vec<MenuItem>, max_h: Pixels) -> AnyElement {
     let text = hsla(0., 0., 0.933, 1.);
     let rows = items.into_iter().enumerate().map(move |(i, it)| {
         let act = it.action.clone();
@@ -4399,6 +4459,8 @@ fn player_menu(pos: Point<Pixels>, items: Vec<MenuItem>) -> AnyElement {
                 .id("ctx-menu")
                 .occlude()
                 .w(px(270.))
+                .max_h(max_h)
+                .overflow_y_scroll()
                 .py_2()
                 .rounded(px(12.))
                 // youtube.com blurs what's behind its 60% black; without a blur, a darker fill keeps it readable

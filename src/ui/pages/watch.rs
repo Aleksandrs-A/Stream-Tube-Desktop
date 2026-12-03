@@ -516,6 +516,7 @@ impl WatchPage {
                         if let (Some(pid), Some(list)) = (this.playlist_id.clone(), w.playlist.as_ref()) {
                             crate::ui::music::note_playlist_title(&pid, &list.title, cx);
                         }
+                        crate::ui::app::remember_title(&w.id, &w.title);
                         this.info = Load::Ready(w);
                         if has_chat {
                             this.start_chat(cx);

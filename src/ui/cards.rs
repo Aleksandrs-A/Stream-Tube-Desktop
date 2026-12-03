@@ -390,6 +390,8 @@ fn more_button_with(id: SharedString, v: &VideoItem, extra: MenuExtra, cx: &App)
 }
 
 fn watch_route(v: &VideoItem) -> Route {
+    // the title a background tab opened from this card shows (#386)
+    crate::ui::app::remember_title(&v.id, &v.title);
     match &v.playlist_id {
         // a show's own list ("OL…") plays the latest episode with the episodes queued,
         // a YouTube Mix ("RD…") the song with the radio queued after it

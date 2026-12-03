@@ -247,7 +247,9 @@ impl PipView {
 }
 
 impl Render for PipView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // the player's right-click menu opens here, at the pointer (#280)
+        let menu = crate::ui::app::menu_element(window, cx);
         div()
             .id("pip")
             .group("pip")
@@ -299,5 +301,6 @@ impl Render for PipView {
                             }),
                     ),
             )
+            .children(menu)
     }
 }
