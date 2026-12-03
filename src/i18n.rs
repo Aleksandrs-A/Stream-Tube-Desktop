@@ -23,6 +23,8 @@ pub enum AppLanguage {
     German,
     #[serde(rename = "tr")]
     Turkish,
+    #[serde(rename = "vi")]
+    Vietnamese,
     #[serde(rename = "ja")]
     Japanese,
     #[serde(rename = "zh-CN")]
@@ -38,6 +40,7 @@ impl AppLanguage {
         (Self::German, "Deutsch"),
         (Self::French, "Français"),
         (Self::Turkish, "Türkçe"),
+        (Self::Vietnamese, "Tiếng Việt"),
         (Self::Russian, "Русский"),
         (Self::Ukrainian, "Українська"),
         (Self::Kazakh, "Қазақша"),
@@ -56,6 +59,7 @@ impl AppLanguage {
             Self::Kazakh => "kk",
             Self::German => "de",
             Self::Turkish => "tr",
+            Self::Vietnamese => "vi",
             Self::Japanese => "ja",
             Self::ChineseSimplified => "zh-CN",
             Self::ChineseTraditional => "zh-TW",
@@ -70,6 +74,7 @@ impl AppLanguage {
         static KK: Catalog = Catalog::new(include_str!("i18n/locales/kk.json"));
         static DE: Catalog = Catalog::new(include_str!("i18n/locales/de.json"));
         static TR: Catalog = Catalog::new(include_str!("i18n/locales/tr.json"));
+        static VI: Catalog = Catalog::new(include_str!("i18n/locales/vi.json"));
         static JA: Catalog = Catalog::new(include_str!("i18n/locales/ja.json"));
         static ZH_CN: Catalog = Catalog::new(include_str!("i18n/locales/zh-CN.json"));
         static ZH_TW: Catalog = Catalog::new(include_str!("i18n/locales/zh-TW.json"));
@@ -83,6 +88,7 @@ impl AppLanguage {
             Self::Kazakh => &KK,
             Self::German => &DE,
             Self::Turkish => &TR,
+            Self::Vietnamese => &VI,
             Self::Japanese => &JA,
             Self::ChineseSimplified => &ZH_CN,
             Self::ChineseTraditional => &ZH_TW,
