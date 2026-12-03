@@ -1347,6 +1347,19 @@ pub fn watch_next(video_id: &str, playlist_id: Option<&str>) -> Result<WatchInfo
             w.title = title;
         }
     }
+    // YouTube sends no "Up next" at all for some videos, often past live streams
+    // with a chat replay (#350): the channel's latest uploads stand in, so the
+    // column isn't empty and autoplay still has a next video
+    if w.related.is_empty() && !w.channel.id.is_empty() {
+        if let Ok(uploads) = channel(&w.channel.id, Some(crate::feed::VIDEOS_TAB)) {
+            w.related = uploads
+                .page
+                .items
+                .into_iter()
+                .filter(|item| matches!(item, Item::Video(v) if v.id != video_id))
+                .collect();
+        }
+    }
     Ok(w)
 }
 
@@ -1828,6 +1841,17 @@ mod tests {
         }
     }
 
+    /// A past live stream YouTube sends no "Up next" for (#350): the channel's
+    /// uploads stand in.
+    #[test]
+    #[ignore]
+    fn live_watch_without_related() {
+        let w = watch_next("1dMuR5g0rlI", None).unwrap();
+        println!("{} related", w.related.len());
+        assert!(!w.related.is_empty());
+        assert!(w.related.iter().all(|i| !matches!(i, Item::Video(v) if v.id == "1dMuR5g0rlI")));
+    }
+
     #[test]
     #[ignore]
     fn live_watch() {
@@ -2192,3 +2216,4 @@ mod channel_tab_tests {
         }
     }
 }
+

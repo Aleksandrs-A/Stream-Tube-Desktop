@@ -856,6 +856,8 @@ pub struct AppView {
     yt_playlists: Option<Vec<PlaylistItem>>,
     yt_playlist_session: Option<std::sync::Arc<()>>,
     favorite_membership: Option<FavoriteMembership>,
+    /// the video whose YouTube playlists were checked for it in the Save dialog
+    yt_membership_for: Option<String>,
     /// account playlists a video was saved to or removed from in the Save dialog,
     /// by (playlist, video): (saved, request pending)
     yt_saved: std::collections::HashMap<(String, String), (bool, bool)>,
@@ -1131,6 +1133,7 @@ impl AppView {
             yt_playlists: None,
             yt_playlist_session: None,
             favorite_membership: None,
+            yt_membership_for: None,
             yt_saved: Default::default(),
             dialog_input,
             focus,
@@ -2934,8 +2937,33 @@ impl AppView {
     fn sync_favorite_membership(&mut self, cx: &mut Context<Self>) {
         let Some(Dialog::SaveToPlaylist(video)) = &self.dialog else {
             self.favorite_membership = None;
+            self.yt_membership_for = None;
             return;
         };
+        // tick the YouTube playlists that already hold the video, also when it was
+        // added on youtube.com (#336)
+        if self.yt_playlists.is_some() && self.yt_membership_for.as_deref() != Some(video.id.as_str()) {
+            if let Some(session) = self.yt_playlist_session.clone() {
+                let vid = video.id.clone();
+                self.yt_membership_for = Some(vid.clone());
+                cx.spawn(async move |this, cx| {
+                    let (account, video) = (session.clone(), vid.clone());
+                    let found = blocking(move || auth::playlists_containing(&account, &video)).await.unwrap_or_default();
+                    let _ = this.update(cx, |a, cx| {
+                        if !auth::is_current_session(&session) {
+                            return;
+                        }
+                        for (playlist, contains) in found {
+                            // a choice made in the dialog meanwhile wins
+                            a.yt_saved.entry((playlist, vid.clone())).or_insert((contains, false));
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+        }
+        let Some(Dialog::SaveToPlaylist(video)) = &self.dialog else { return };
         let Some(playlist) = self.yt_playlists.as_deref().and_then(account_favorites) else { return };
         if self.favorite_membership.as_ref().is_none_or(|favorite| favorite.video != video.id || favorite.playlist != playlist.id) {
             self.update_favorite_membership(None, cx);
