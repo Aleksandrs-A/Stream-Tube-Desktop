@@ -171,7 +171,7 @@ fn placeholder() -> impl IntoElement {
         .items_center()
         .justify_center()
         .gap_3()
-        .child(icon("picture-in-picture").size_8())
+        .child(icon("picture-in-picture").size_8().text_color(white()))
         .child(crate::i18n::t("Playing in picture-in-picture").to_string())
         .child(
             div()

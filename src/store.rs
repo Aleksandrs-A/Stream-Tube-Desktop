@@ -428,6 +428,15 @@ fn make_private(dir: &std::path::Path) {
 #[cfg(not(unix))]
 fn make_private(_dir: &std::path::Path) {}
 
+/// The "Data" folder next to the executable, when a `portable.txt` sits beside it.
+/// (The release zip's `streamtube.portable` only tells the updater how the app
+/// was installed; it doesn't move the profile.)
+pub fn portable_data_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    dir.join("portable.txt").is_file().then(|| dir.join("Data"))
+}
+
 pub fn data_dir() -> PathBuf {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(|| {
@@ -442,6 +451,13 @@ pub fn data_dir() -> PathBuf {
         #[cfg(test)]
         {
             let d = std::env::temp_dir().join(format!("streamtube-test-{}", std::process::id()));
+            let _ = std::fs::create_dir_all(&d);
+            return d;
+        }
+        // portable mode (#371): with a portable.txt next to the executable, everything
+        // stays in a "Data" folder beside it, so the folder can move between drives
+        // and computers
+        if let Some(d) = portable_data_dir() {
             let _ = std::fs::create_dir_all(&d);
             return d;
         }
@@ -817,6 +833,23 @@ pub fn history_add(v: &VideoItem) {
     }
 }
 
+/// Fills in a history entry saved before its details were known (a Short from
+/// the Shorts feed has no title until its page loads), keeping when it was
+/// watched. Entries that already have a title are left alone.
+pub fn history_fill_details(v: &VideoItem) {
+    if !settings_snapshot().history_enabled || v.title.is_empty() {
+        return;
+    }
+    let Ok(j) = serde_json::to_string(v) else { return };
+    let conn = db().lock();
+    if let Err(error) = conn.execute(
+        "UPDATE history SET json=?2 WHERE video_id=?1 AND json_extract(json, '$.title') = ''",
+        params![v.id, j],
+    ) {
+        eprintln!("streamtube: could not update watch history: {error}");
+    }
+}
+
 fn migrate_history_sync(conn: &Connection) {
     for col in [
         "local_min REAL",
@@ -899,7 +932,10 @@ pub fn history_list(query: &str, limit: usize) -> Vec<HistoryEntry> {
     .unwrap()
     .filter_map(Result::ok)
     .filter_map(|(j, t, p, d)| {
-        let v: VideoItem = serde_json::from_str(&j).ok()?;
+        let mut v: VideoItem = serde_json::from_str(&j).ok()?;
+        // entries saved before names were kept on one line
+        crate::api::json::one_line(&mut v.title);
+        crate::api::json::one_line(&mut v.channel_name);
         Some(HistoryEntry { video: v, watched_at: t, progress: p, duration: d })
     })
     .filter(|h| q.is_empty() || h.video.title.to_lowercase().contains(&q) || h.video.channel_name.to_lowercase().contains(&q))

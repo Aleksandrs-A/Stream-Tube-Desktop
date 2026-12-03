@@ -60,7 +60,15 @@ pub fn branded(v: &VideoItem, cx: &mut App) -> (String, String) {
                     blocking(move || crate::api::services::dearrow_branding(&id2)).await;
                     // cached now; dropping the mark lets it be looked up again if the cache is trimmed
                     pending().lock().remove(&id);
-                    let _ = cx.update(|cx| cx.refresh_windows());
+                    // A page of cards asks for dozens of these at once: redraw once for
+                    // the answers that arrive together, not once per card (each redraw
+                    // lays out every view in the window).
+                    static REDRAW_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                    if !REDRAW_PENDING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                        cx.background_executor().timer(std::time::Duration::from_millis(120)).await;
+                        REDRAW_PENDING.store(false, std::sync::atomic::Ordering::SeqCst);
+                        let _ = cx.update(|cx| cx.refresh_windows());
+                    }
                 })
                 .detach();
             }
@@ -828,7 +836,7 @@ fn set_subscribed(c: &ChannelItem, on: bool, cx: &mut App) {
 pub fn subscribe_button(id: SharedString, c: &ChannelItem, subscribed: bool, cx: &App) -> AnyElement {
     let p = pal(cx);
     let c = c.clone();
-    let bell = icon("bell").size_4();
+    let bell = icon("bell").size_4().text_color(p.text);
     let bell = match bell_ring(&c.id).filter(|_| subscribed) {
         Some(serial) => bell
             .with_animation(("bell-ring", serial), Animation::new(std::time::Duration::from_millis(900)), |bell, t| {

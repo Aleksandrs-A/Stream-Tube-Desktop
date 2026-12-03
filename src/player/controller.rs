@@ -1077,6 +1077,9 @@ impl Player {
             cx.drop_image(old, None);
         }
         let _ = mpv.command(&["stop"]);
+        // mpv can still redraw the stopped video's last picture (when the player moves to
+        // another page's slot, say): hold it back until the new video's first picture
+        self.hold_picture = Some(mpv.presented_frames());
         store::history_add(&video);
         self.history_report = crate::api::web::PlaybackReport::new(video.id.clone(), serial);
         self.sync_idle(cx);

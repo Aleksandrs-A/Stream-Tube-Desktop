@@ -538,13 +538,18 @@ impl Render for PlayerView {
                     this.finish_pointer_press(cx);
                     this.pip_press = None;
                 }
-                // PiP: dragging the picture moves the window
+                // PiP: dragging the picture moves the window; in the mini player it
+                // moves the mini player
                 if let Some(origin) = this.pip_press.filter(|_| this.drag_seek.is_none() && !this.drag_vol) {
                     if (ev.position - origin).magnitude() >= 5. {
                         this.pip_press = None;
                         this.pip_moved = true;
-                        this.pip_move_echo = true;
-                        crate::ui::pip::begin_window_move(window);
+                        if this.mini {
+                            crate::ui::app::begin_mini_drag(origin, cx);
+                        } else {
+                            this.pip_move_echo = true;
+                            crate::ui::pip::begin_window_move(window);
+                        }
                         return;
                     }
                 }
@@ -614,6 +619,9 @@ impl Render for PlayerView {
                             return;
                         }
                         if this.mini {
+                            // a press that moves drags the mini player (see on_mouse_move)
+                            this.pip_moved = false;
+                            this.pip_press = Some(ev.position);
                             return;
                         }
                         let at = Instant::now();
@@ -683,6 +691,16 @@ impl Render for PlayerView {
             if let Some(layer) = self.render_annotations(time, vsize, aspect, full_height, cx) {
                 root = root.child(layer);
             }
+        }
+
+        // the watch page's menu drawer dims the page; the video is drawn over the
+        // page, so it dims itself to match
+        if !mini && !self.pip && ui.drawer_open {
+            root = root.child(div().absolute().inset_0().with_animation(
+                "drawer-dim-in",
+                Animation::new(std::time::Duration::from_millis(200)),
+                |d, t| d.bg(hsla(0., 0., 0., 0.45 * t)),
+            ));
         }
 
         let player = self.player.read(cx);
@@ -1291,7 +1309,7 @@ fn feedback_layers(feedback: Option<KeyboardFeedback>, serial: u64, boost: Optio
         let arrows = div().flex().items_center().gap(px(1.)).children((0..3u64).map(|i| {
             let step = if forward { i } else { 2 - i } as f32;
             icon("play-fill")
-                .size(px(14. * k))
+                .size(px(18. * k))
                 .text_color(white())
                 .when(!forward, |arrow| arrow.with_transformation(Transformation::rotate(radians(std::f32::consts::PI))))
                 .with_animation(
@@ -1314,7 +1332,7 @@ fn feedback_layers(feedback: Option<KeyboardFeedback>, serial: u64, boost: Optio
                 .justify_center()
                 .gap(px(6. * k))
                 .child(arrows)
-                .child(div().text_color(white()).text_size(px(13. * k)).font_weight(FontWeight::MEDIUM).child(label))
+                .child(div().text_color(white()).text_size(px(14. * k)).font_weight(FontWeight::SEMIBOLD).child(label))
                 .with_animation(("seek", serial), Animation::new(Duration::from_millis(900)), |d, t| d.opacity(((1.0 - t) * 4.0).min(1.0)))
                 .into_any_element(),
         );
@@ -1324,7 +1342,7 @@ fn feedback_layers(feedback: Option<KeyboardFeedback>, serial: u64, boost: Optio
     if let Some(rate) = boost {
         let arrows = div().flex().items_center().children((0..2u64).map(|i| {
             icon("play-fill")
-                .size(px(11. * k))
+                .size(px(13. * k))
                 .text_color(white())
                 .with_animation(("boost-arrow", i), Animation::new(Duration::from_millis(900)).repeat(), move |arrow, t| {
                     arrow.opacity(if (t * 2.0 - i as f32).rem_euclid(2.0) < 1.0 { 1.0 } else { 0.4 })
@@ -1343,12 +1361,12 @@ fn feedback_layers(feedback: Option<KeyboardFeedback>, serial: u64, boost: Optio
                         .flex()
                         .items_center()
                         .gap(px(6. * k))
-                        .px(px(14. * k))
-                        .py(px(6. * k))
+                        .px(px(16. * k))
+                        .py(px(7. * k))
                         .rounded_full()
                         .bg(hsla(0., 0., 0., 0.6))
                         .text_color(white())
-                        .text_size(px(14. * k))
+                        .text_size(px(16. * k))
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(speed_text(rate))
                         .child(arrows),

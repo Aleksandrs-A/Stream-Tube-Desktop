@@ -130,6 +130,8 @@ pub fn apply_theme(window: Option<&mut Window>, cx: &mut App) {
 
 // ───────────────────────── icons ─────────────────────────
 
+/// A Lucide icon. Give it a `text_color`: an svg paints only with its own colour
+/// (it doesn't inherit the parent's), so one without stays invisible.
 pub fn icon(name: &str) -> Svg {
     svg().path(SharedString::from(format!("icons/{name}.svg"))).flex_none().size_5()
 }
