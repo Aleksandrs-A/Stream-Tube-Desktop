@@ -57,12 +57,14 @@ pub struct UiState {
     /// fullscreen layout inside the window, without OS fullscreen
     pub windowed: bool,
     pub sidebar_open: bool,
+    pub tab_bar_open: bool,
     pub content_width: Pixels,
     pub viewport: Size<Pixels>,
 }
 impl Global for UiState {}
 
 const COLLAPSED_SIDEBAR_WIDTH: f32 = 88.0;
+pub const TAB_BAR_HEIGHT: f32 = 38.0;
 
 pub struct AppHandle(pub WeakEntity<AppView>);
 impl Global for AppHandle {}
@@ -201,6 +203,24 @@ pub fn navigate(route: Route, window: &mut Window, cx: &mut App) {
 }
 
 /// Opens a page in a new tab, in the background unless `switch` is set.
+/// Video and channel titles seen this session, by id, for tab labels.
+static KNOWN_TITLES: std::sync::LazyLock<parking_lot::Mutex<std::collections::HashMap<String, String>>> =
+    std::sync::LazyLock::new(Default::default);
+
+pub(crate) fn remember_title(id: &str, title: &str) {
+    if id.is_empty() || title.trim().is_empty() {
+        return;
+    }
+    let mut titles = KNOWN_TITLES.lock();
+    if titles.get(id).map(String::as_str) != Some(title) {
+        titles.insert(id.to_owned(), title.to_owned());
+    }
+}
+
+fn known_title(id: &str) -> Option<String> {
+    KNOWN_TITLES.lock().get(id).cloned()
+}
+
 pub fn open_in_new_tab(route: Route, switch: bool, window: &mut Window, cx: &mut App) {
     if let Some(app) = cx.try_global::<AppHandle>().and_then(|h| h.0.upgrade()) {
         app.update(cx, |a, cx| a.new_tab(route, switch, window, cx));
@@ -367,15 +387,32 @@ pub enum MenuContent {
 pub struct OpenMenu(pub Option<(Point<Pixels>, MenuContent)>);
 impl Global for OpenMenu {}
 
-pub fn open_menu(pos: Point<Pixels>, items: Vec<MenuItem>, _window: &mut Window, cx: &mut App) {
+/// The window a menu was opened in: the floating picture-in-picture window draws
+/// its own menus, at the pointer, instead of the main window drawing them (#280).
+#[derive(Default)]
+pub struct MenuWindow(pub Option<AnyWindowHandle>);
+impl Global for MenuWindow {}
+
+pub fn open_menu(pos: Point<Pixels>, items: Vec<MenuItem>, window: &mut Window, cx: &mut App) {
+    cx.set_global(MenuWindow(Some(window.window_handle())));
     cx.set_global(OpenMenu(Some((pos, MenuContent::Items(items)))));
     cx.refresh_windows();
 }
 
 /// Opens the video's right-click menu, styled like youtube.com's player menu.
-pub fn open_player_menu(pos: Point<Pixels>, items: Vec<MenuItem>, _window: &mut Window, cx: &mut App) {
+pub fn open_player_menu(pos: Point<Pixels>, items: Vec<MenuItem>, window: &mut Window, cx: &mut App) {
+    cx.set_global(MenuWindow(Some(window.window_handle())));
     cx.set_global(OpenMenu(Some((pos, MenuContent::Player(items)))));
     cx.refresh_windows();
+}
+
+/// Whether `window` draws the open menu: the one it was opened in, or the main
+/// window when that isn't known.
+fn menu_belongs_to(window: &Window, cx: &App) -> bool {
+    match cx.try_global::<MenuWindow>().and_then(|m| m.0) {
+        Some(owner) => owner == window.window_handle(),
+        None => Some(window.window_handle()) != crate::ui::pip::handle(cx),
+    }
 }
 
 pub enum Dialog {
@@ -819,6 +856,8 @@ pub struct AppView {
     yt_playlists: Option<Vec<PlaylistItem>>,
     yt_playlist_session: Option<std::sync::Arc<()>>,
     favorite_membership: Option<FavoriteMembership>,
+    /// the video whose YouTube playlists were checked for it in the Save dialog
+    yt_membership_for: Option<String>,
     /// account playlists a video was saved to or removed from in the Save dialog,
     /// by (playlist, video): (saved, request pending)
     yt_saved: std::collections::HashMap<(String, String), (bool, bool)>,
@@ -861,7 +900,8 @@ impl AppView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         crate::idle_inhibit::set_main_window(cx, window);
         cx.set_global(AppHandle(cx.entity().downgrade()));
-        cx.set_global(UiState { sidebar_open: true, ..Default::default() });
+        let sidebar_open = store::kv_get("sidebar_open").and_then(|s| s.parse().ok()).unwrap_or(true);
+        cx.set_global(UiState { sidebar_open, ..Default::default() });
         cx.set_global(OpenMenu::default());
         crate::downloads::load_history(cx);
         cx.set_global(crate::ui::cards::Watched(store::progress_map()));
@@ -1093,6 +1133,7 @@ impl AppView {
             yt_playlists: None,
             yt_playlist_session: None,
             favorite_membership: None,
+            yt_membership_for: None,
             yt_saved: Default::default(),
             dialog_input,
             focus,
@@ -1776,13 +1817,26 @@ impl AppView {
     }
 
     /// A short name for a tab's page.
-    fn tab_label(route: &Route, cx: &App) -> String {
+    /// A tab's label. A background tab's video isn't the one playing, and a channel
+    /// may not be subscribed: both fall back to the titles seen this session (#386).
+    fn tab_label(route: &Route, tab_player: Option<&Entity<Player>>, cx: &App) -> String {
         match route {
             Route::Watch { id, .. } => {
-                let p = player(cx).read(cx);
-                p.video.as_ref().filter(|v| &v.id == id && !v.title.is_empty()).map(|v| v.title.clone()).unwrap_or_else(|| t("Video").into())
+                let playing = |p: &Entity<Player>| {
+                    p.read(cx).video.as_ref().filter(|v| &v.id == id && !v.title.is_empty()).map(|v| v.title.clone())
+                };
+                let title = playing(&player(cx)).or_else(|| tab_player.and_then(playing));
+                if let Some(title) = &title {
+                    remember_title(id, title);
+                }
+                title.or_else(|| known_title(id)).unwrap_or_else(|| t("Video").into())
             }
-            Route::Channel(id) => store::subscriptions().into_iter().find(|s| &s.channel_id == id).map(|s| s.name).unwrap_or_else(|| t("Channel").into()),
+            Route::Channel(id) => store::subscriptions()
+                .into_iter()
+                .find(|s| &s.channel_id == id)
+                .map(|s| s.name)
+                .or_else(|| known_title(id))
+                .unwrap_or_else(|| t("Channel").into()),
             r => r.title(),
         }
     }
@@ -1821,8 +1875,12 @@ impl AppView {
         }
     }
 
+    fn tab_bar_visible(&self) -> bool {
+        self.tabs.len() >= 2 || store::settings_snapshot().always_show_tab_bar
+    }
+
     fn render_tabs(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.tabs.len() < 2 && !store::settings_snapshot().always_show_tab_bar {
+        if !self.tab_bar_visible() {
             return None;
         }
         let p = pal(cx);
@@ -1832,7 +1890,7 @@ impl AppView {
             .flex_none()
             .items_center()
             .gap_1()
-            .h(px(38.))
+            .h(px(TAB_BAR_HEIGHT))
             .px_3()
             .bg(p.bg)
             .border_b_1()
@@ -1843,7 +1901,7 @@ impl AppView {
             let pinned = self.tabs[i].pinned;
             let route = if active { self.route.clone() } else { self.tabs[i].route.clone() };
             let id = self.tabs[i].id;
-            let label = Self::tab_label(&route, cx);
+            let label = Self::tab_label(&route, self.tabs[i].player.as_ref(), cx);
             strip = strip.child(
                 div()
                     .id(("tab", id))
@@ -1996,6 +2054,12 @@ impl AppView {
             self.history.push((cur_r, cur_p));
             if cx.global::<UiState>().fullscreen && !matches!(self.route, Route::Watch { .. } | Route::Shorts(_)) {
                 toggle_fullscreen(window, cx);
+            }
+            if let Route::Watch { id, .. } = &self.route {
+                let playing = player(cx).read(cx).video.as_ref().map(|v| v.id.clone());
+                if playing.as_deref() != Some(id.as_str()) {
+                    self.page = build_page(&self.route.clone(), window, cx);
+                }
             }
             window.set_window_title(&format!("{} - Stream Tube", self.route.title()));
             cx.notify();
@@ -2390,7 +2454,7 @@ impl AppView {
             if pl.boost.is_some() {
                 pl.end_boost();
             } else {
-                pl.toggle_pause(cx);
+                pl.toggle_pause_with_feedback(cx);
             }
             cx.notify();
         });
@@ -2556,7 +2620,7 @@ impl AppView {
                     true
                 }
                 ("k", false) => {
-                    pl.toggle_pause(cx);
+                    pl.toggle_pause_with_feedback(cx);
                     true
                 }
                 ("i", true) => {
@@ -2565,17 +2629,15 @@ impl AppView {
                     true
                 }
                 ("j", false) => {
-                    pl.seek_by(-10.0);
+                    pl.seek_by_with_feedback(-10.0, cx);
                     true
                 }
                 ("l", false) => {
-                    pl.seek_by(10.0);
+                    pl.seek_by_with_feedback(10.0, cx);
                     true
                 }
                 ("left" | "right", _) => {
-                    let before = pl.time;
-                    pl.seek_by(if k == "left" { -step } else { step });
-                    pl.show_keyboard_feedback(KeyboardFeedback::Seek(pl.time - before), cx);
+                    pl.seek_by_with_feedback(if k == "left" { -step } else { step }, cx);
                     true
                 }
                 ("up" | "down", _) => {
@@ -2585,7 +2647,7 @@ impl AppView {
                     true
                 }
                 ("m", false) => {
-                    pl.toggle_mute();
+                    pl.toggle_mute_with_feedback(cx);
                     true
                 }
                 ("c", false) => {
@@ -2601,8 +2663,8 @@ impl AppView {
                     true
                 }
                 ("," | "." | "=", true) | ("<" | ">" | "-" | "+", _) => {
-                    pl.step_speed(matches!(playback_key, "." | "=" | ">" | "+"));
-                    crate::ui::toast(cx, tf!("Speed {0}x", format_args!("{:.2}", pl.speed)));
+                    // shown over the video, like youtube.com, not as a toast
+                    pl.step_speed_with_feedback(matches!(playback_key, "." | "=" | ">" | "+"), cx);
                     true
                 }
                 ("home", _) => {
@@ -2672,6 +2734,7 @@ impl AppView {
         localize_placeholder(&self.search, "Search or paste a YouTube link", window, cx);
         let p = pal(cx);
         let can_back = !self.history.is_empty();
+        let can_forward = !self.forward.is_empty();
         let suggestions = if self.show_suggestions { self.all_suggestions() } else { Vec::new() };
         let hist: std::collections::HashSet<String> = self.history_suggestions.iter().cloned().collect();
         let sel = self.sel_suggestion;
@@ -2693,7 +2756,9 @@ impl AppView {
                         if matches!(this.route, Route::Watch { .. }) {
                             this.drawer_open ^= true;
                         } else {
-                            cx.global_mut::<UiState>().sidebar_open ^= true;
+                            let ui = cx.global_mut::<UiState>();
+                            ui.sidebar_open ^= true;
+                            store::kv_set("sidebar_open", &ui.sidebar_open.to_string());
                         }
                         cx.refresh_windows();
                     })))
@@ -2702,7 +2767,16 @@ impl AppView {
                             .when(!can_back, |d| d.opacity(0.35))
                             .on_click(cx.listener(|this, _, window, cx| this.back(window, cx))),
                     )
+                    .child(
+                        icon_button("forward", "arrow-right", cx)
+                            .when(!can_forward, |d| d.opacity(0.35))
+                            .on_click(cx.listener(|this, _, window, cx| this.forward(window, cx))),
+                    )
                     .child(icon_button("refresh", "rotate-cw", cx).on_click(cx.listener(|this, _, window, cx| this.refresh(window, cx))))
+                    .child(
+                        icon_button("new-tab", "plus", cx)
+                            .on_click(cx.listener(|this, _, window, cx| this.new_tab(Route::Home, true, window, cx))),
+                    )
                     .child(
                         div()
                             .id("logo")
@@ -2711,7 +2785,8 @@ impl AppView {
                             .gap_1()
                             .ml_2()
                             .cursor_pointer()
-                            .on_click(cx.listener(|this, _, window, cx| this.go(Route::Home, window, cx)))
+                            .on_click(Self::open_route_click(Route::Home, cx))
+                            .on_aux_click(Self::middle_click_new_tab(Route::Home, cx))
                             .child(crate::ui::logo(px(28.)))
                             .child(crate::ui::wordmark(cx)),
                     ),
@@ -2862,8 +2937,33 @@ impl AppView {
     fn sync_favorite_membership(&mut self, cx: &mut Context<Self>) {
         let Some(Dialog::SaveToPlaylist(video)) = &self.dialog else {
             self.favorite_membership = None;
+            self.yt_membership_for = None;
             return;
         };
+        // tick the YouTube playlists that already hold the video, also when it was
+        // added on youtube.com (#336)
+        if self.yt_playlists.is_some() && self.yt_membership_for.as_deref() != Some(video.id.as_str()) {
+            if let Some(session) = self.yt_playlist_session.clone() {
+                let vid = video.id.clone();
+                self.yt_membership_for = Some(vid.clone());
+                cx.spawn(async move |this, cx| {
+                    let (account, video) = (session.clone(), vid.clone());
+                    let found = blocking(move || auth::playlists_containing(&account, &video)).await.unwrap_or_default();
+                    let _ = this.update(cx, |a, cx| {
+                        if !auth::is_current_session(&session) {
+                            return;
+                        }
+                        for (playlist, contains) in found {
+                            // a choice made in the dialog meanwhile wins
+                            a.yt_saved.entry((playlist, vid.clone())).or_insert((contains, false));
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+        }
+        let Some(Dialog::SaveToPlaylist(video)) = &self.dialog else { return };
         let Some(playlist) = self.yt_playlists.as_deref().and_then(account_favorites) else { return };
         if self.favorite_membership.as_ref().is_none_or(|favorite| favorite.video != video.id || favorite.playlist != playlist.id) {
             self.update_favorite_membership(None, cx);
@@ -2927,6 +3027,49 @@ impl AppView {
         }
     }
 
+    fn open_route_click(route: Route, cx: &mut Context<Self>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+        cx.listener(move |this, _, window, cx| {
+            if window.modifiers().secondary(cx) {
+                this.new_tab(route.clone(), false, window, cx);
+            } else {
+                this.go(route.clone(), window, cx);
+            }
+        })
+    }
+
+    fn middle_click_new_tab(route: Route, cx: &mut Context<Self>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+        cx.listener(move |this, event: &ClickEvent, window, cx| {
+            if let ClickEvent::Mouse(click) = event {
+                if click.down.button == MouseButton::Middle && click.up.button == MouseButton::Middle {
+                    cx.stop_propagation();
+                    this.new_tab(route.clone(), false, window, cx);
+                }
+            }
+        })
+    }
+
+    fn bind_sidebar_nav(el: Stateful<Div>, route: Route, unsub: Option<(String, String)>, cx: &mut Context<Self>) -> Stateful<Div> {
+        let menu_route = route.clone();
+        el.on_click(Self::open_route_click(route.clone(), cx))
+            .on_aux_click(Self::middle_click_new_tab(route, cx))
+            .on_mouse_down(MouseButton::Right, move |ev: &MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                let r = menu_route.clone();
+                let mut items = vec![MenuItem::new("app-window", t("Open in new tab"), move |window, cx| {
+                    open_in_new_tab(r.clone(), false, window, cx);
+                })];
+                if let Some((cid, name)) = unsub.clone() {
+                    items.push(MenuItem::new("user-minus", t("Unsubscribe"), move |_, cx| {
+                        store::unsubscribe(&cid);
+                        crate::ui::cards::sync_subscription(cid.clone(), false, cx);
+                        toast(cx, tf!("Unsubscribed from {0}", name));
+                        cx.refresh_windows();
+                    }));
+                }
+                open_menu(ev.position, items, window, cx);
+            })
+    }
+
     fn render_sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let p = pal(cx);
         let ui = *cx.global::<UiState>();
@@ -2936,22 +3079,26 @@ impl AppView {
         if !ui.sidebar_open && !is_watch {
             // compact rail
             let rail = |id: &'static str, ic: &'static str, label: &'static str, r: Route, active: bool, cx: &mut Context<Self>| {
-                div()
-                    .id(id)
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap_1p5()
-                    .py_3p5()
-                    .w_full()
-                    .px_1()
-                    .rounded_xl()
-                    .cursor_pointer()
-                    .when(active, |d| d.bg(p.chip))
-                    .hover(move |s| s.bg(p.hover))
-                    .child(icon(ic).size_5().text_color(if active { p.accent } else { p.text }))
-                    .child(div().w_full().truncate().text_center().text_size(px(10.)).text_color(p.text).child(label))
-                    .on_click(cx.listener(move |this, _, window, cx| this.go(r.clone(), window, cx)))
+                Self::bind_sidebar_nav(
+                    div()
+                        .id(id)
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap_1p5()
+                        .py_3p5()
+                        .w_full()
+                        .px_1()
+                        .rounded_xl()
+                        .cursor_pointer()
+                        .when(active, |d| d.bg(p.chip))
+                        .hover(move |s| s.bg(p.hover))
+                        .child(icon(ic).size_5().text_color(if active { p.accent } else { p.text }))
+                        .child(div().w_full().truncate().text_center().text_size(px(10.)).text_color(p.text).child(label)),
+                    r,
+                    None,
+                    cx,
+                )
             };
             return div()
                 .flex()
@@ -2991,8 +3138,7 @@ impl AppView {
             icon(name).size_5().text_color(if active { p.accent } else { p.text }).into_any_element()
         };
         let entry = |id: &'static str, name: &'static str, label: &str, r: Route, active: bool, cx: &mut Context<Self>| {
-            row(id.into(), ic(name, active), t(label).to_string(), active)
-                .on_click(cx.listener(move |this, _, window, cx| this.go(r.clone(), window, cx)))
+            Self::bind_sidebar_nav(row(id.into(), ic(name, active), t(label).to_string(), active), r, None, cx)
         };
         let heading = |title: &str| {
             div()
@@ -3024,11 +3170,12 @@ impl AppView {
             .when(!s.hide_shorts, |d| d.child(entry("s-shorts", "zap", "Shorts", Route::Shorts(None), matches!(route, Route::Shorts(_)), cx)))
             .child(entry("s-subs", "tv", "Subscriptions", Route::Subscriptions, route == Route::Subscriptions, cx))
             .child(sep())
-            .child(
-                heading("You").id("s-you").cursor_pointer().rounded_lg().h(px(38.)).hover(move |s| s.bg(p.hover)).child(icon("chevron-right").size_4().text_color(p.text)).on_click(
-                    cx.listener(|this, _, window, cx| this.go(Route::Library, window, cx)),
-                ),
-            )
+            .child(Self::bind_sidebar_nav(
+                heading("You").id("s-you").cursor_pointer().rounded_lg().h(px(38.)).hover(move |s| s.bg(p.hover)).child(icon("chevron-right").size_4().text_color(p.text)),
+                Route::Library,
+                None,
+                cx,
+            ))
             .child(entry("s-hist", "history", "History", Route::History, route == Route::History, cx))
             .child(entry("s-pl", "list-video", "Playlists", Route::Library, route == Route::Library, cx));
         let SidebarData { playlists, subs, .. } = self.sidebar_data();
@@ -3043,10 +3190,12 @@ impl AppView {
                 _ => Route::LocalPlaylist(pl.id),
             };
             let active = route == target;
-            col = col.child(
-                row(SharedString::from(format!("s-lp-{}", pl.id)), ic(name, active), t(&pl.name).to_string(), active)
-                    .on_click(cx.listener(move |this, _, window, cx| this.go(target.clone(), window, cx))),
-            );
+            col = col.child(Self::bind_sidebar_nav(
+                row(SharedString::from(format!("s-lp-{}", pl.id)), ic(name, active), t(&pl.name).to_string(), active),
+                target,
+                None,
+                cx,
+            ));
         }
         if account {
             let liked = Route::Playlist("LL".into());
@@ -3064,7 +3213,7 @@ impl AppView {
                     .justify_between()
                     .pr_1()
                     .child(heading("Subscriptions"))
-                    .child(
+                    .child(Self::bind_sidebar_nav(
                         div()
                             .id("s-manage")
                             .px_2()
@@ -3074,18 +3223,22 @@ impl AppView {
                             .text_color(p.text2)
                             .cursor_pointer()
                             .hover(move |s| s.bg(p.hover).text_color(p.text))
-                            .child(t("Manage"))
-                            .on_click(cx.listener(|this, _, window, cx| this.go(Route::Channels, window, cx))),
-                    ),
+                            .child(t("Manage")),
+                        Route::Channels,
+                        None,
+                        cx,
+                    )),
             );
             let n = if self.subs_expanded { subs.len() } else { subs.len().min(SHOWN) };
             for sub in subs.iter().take(n) {
                 let cid = sub.channel_id.clone();
                 let active = route == Route::Channel(cid.clone());
-                col = col.child(
-                    row(SharedString::from(format!("s-sub-{}", sub.channel_id)), avatar(sub.avatar.as_deref(), px(24.), &sub.name, cx), sub.name.clone(), active)
-                        .on_click(cx.listener(move |this, _, window, cx| this.go(Route::Channel(cid.clone()), window, cx))),
-                );
+                col = col.child(Self::bind_sidebar_nav(
+                    row(SharedString::from(format!("s-sub-{}", sub.channel_id)), avatar(sub.avatar.as_deref(), px(24.), &sub.name, cx), sub.name.clone(), active),
+                    Route::Channel(cid.clone()),
+                    Some((cid, sub.name.clone())),
+                    cx,
+                ));
             }
             if subs.len() > SHOWN {
                 let expanded = self.subs_expanded;
@@ -3108,10 +3261,12 @@ impl AppView {
             let icons = ["music", "gamepad-2", "newspaper", "trophy", "radio", "shirt", "lightbulb"];
             for (i, (name, _)) in innertube::EXPLORE.iter().enumerate() {
                 let active = route == Route::Explore(i);
-                col = col.child(
-                    row(SharedString::from(format!("s-ex-{i}")), ic(icons.get(i).copied().unwrap_or("compass"), active), t(name).to_string(), active)
-                        .on_click(cx.listener(move |this, _, window, cx| this.go(Route::Explore(i), window, cx))),
-                );
+                col = col.child(Self::bind_sidebar_nav(
+                    row(SharedString::from(format!("s-ex-{i}")), ic(icons.get(i).copied().unwrap_or("compass"), active), t(name).to_string(), active),
+                    Route::Explore(i),
+                    None,
+                    cx,
+                ));
             }
         }
         col = col
@@ -3286,62 +3441,8 @@ impl AppView {
         cx.notify();
     }
 
-    fn render_menu(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let p = pal(cx);
-        let (pos, content) = cx.global::<OpenMenu>().0.clone()?;
-        if let MenuContent::Player(items) = content {
-            return Some(player_menu(pos, items));
-        }
-        let body = match content {
-            MenuContent::View(view) => view.into_any_element(),
-            MenuContent::Player(_) => unreachable!(),
-            MenuContent::Items(items) => div()
-                .children(items.into_iter().enumerate().map(|(i, it)| {
-                    let act = it.action.clone();
-                    div()
-                        .id(SharedString::from(format!("mi-{i}")))
-                        .flex()
-                        .items_center()
-                        .gap_4()
-                        .px_4()
-                        .h_9()
-                        .cursor_pointer()
-                        .text_sm()
-                        .text_color(p.text)
-                        .hover(move |s| s.bg(p.hover))
-                        .child(icon(it.icon).size_5().text_color(p.text))
-                        .child(it.label.clone())
-                        .on_click(move |_, window, cx| {
-                            cx.set_global(OpenMenu(None));
-                            act(window, cx);
-                            cx.refresh_windows();
-                        })
-                }))
-                .into_any_element(),
-        };
-        Some(
-            deferred(
-                anchored().position(pos).snap_to_window_with_margin(px(8.)).child(
-                    div()
-                        .id("ctx-menu")
-                        .occlude()
-                        .min_w(px(240.))
-                        .py_2()
-                        .rounded_xl()
-                        .bg(p.surface2)
-                        .border_1()
-                        .border_color(p.border)
-                        .shadow_xl()
-                        .on_mouse_down_out(|_, _, cx| {
-                            cx.set_global(OpenMenu(None));
-                            cx.refresh_windows();
-                        })
-                        .child(body),
-                ),
-            )
-            .with_priority(3)
-            .into_any_element(),
-        )
+    fn render_menu(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        menu_element(window, cx)
     }
 
     fn render_update(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -3884,11 +3985,13 @@ impl Render for AppView {
         let is_shorts = matches!(self.route, Route::Shorts(_));
         // only on a change: writing a global notifies its observers, this view among them
         let vp = window.viewport_size();
+        let tab_bar_open = self.tab_bar_visible();
         let ui = *cx.global::<UiState>();
-        if ui.viewport != vp || ui.shorts != is_shorts {
+        if ui.viewport != vp || ui.shorts != is_shorts || ui.tab_bar_open != tab_bar_open {
             let ui = cx.global_mut::<UiState>();
             ui.viewport = vp;
             ui.shorts = is_shorts;
+            ui.tab_bar_open = tab_bar_open;
         }
         let fullscreen = ui.fullscreen && (is_watch || is_shorts);
         let mut root = div()
@@ -3952,7 +4055,26 @@ impl Render for AppView {
                         Animation::new(std::time::Duration::from_millis(160)).with_easing(ease_out_quint()),
                         |d, t| d.opacity(0.35 + 0.65 * t),
                     ),
-            );
+            )
+            // youtube.com's thin bar across the top while a page opens: it runs to the
+            // end and fades, once for each page shown (back and forward too)
+            .child({
+                let accent = pal(cx).accent;
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .h(px(3.))
+                    .bg(accent)
+                    .with_animation(
+                        SharedString::from(format!("page-bar-{}", self.page.entity_id())),
+                        Animation::new(std::time::Duration::from_millis(650)),
+                        |d, t| {
+                            let grow = ease_out_quint()((t / 0.7).min(1.0));
+                            d.w(relative(grow)).opacity(if t < 0.7 { 1.0 } else { 1.0 - (t - 0.7) / 0.3 })
+                        },
+                    )
+            });
         if fullscreen {
             root = root.child(page_area.size_full());
         } else {
@@ -3984,7 +4106,7 @@ impl Render for AppView {
             root = root.children(self.render_drawer(cx).map(deferred));
         }
         root = root.children(self.render_dl_panel(cx));
-        root = root.children(self.render_menu(cx)).children(self.render_dialog(cx)).child(deferred(self.render_toasts(cx)).with_priority(5));
+        root = root.children(self.render_menu(window, cx)).children(self.render_dialog(cx)).child(deferred(self.render_toasts(cx)).with_priority(5));
         root
     }
 }
@@ -4282,7 +4404,73 @@ fn load_mini_geom() -> (f32, f32, f32) {
 
 /// youtube.com's player menu: dark and translucent, rounded, 40 px rows with a
 /// 24 px icon, and a switch-like checkbox at the end of on/off rows.
-fn player_menu(pos: Point<Pixels>, items: Vec<MenuItem>) -> AnyElement {
+/// The open menu, drawn in the window it was opened in. A long menu scrolls
+/// rather than running off a small window (the picture-in-picture one).
+pub(crate) fn menu_element(window: &Window, cx: &App) -> Option<AnyElement> {
+    if !menu_belongs_to(window, cx) {
+        return None;
+    }
+    let p = pal(cx);
+    let max_h = (window.viewport_size().height - px(16.)).max(px(80.));
+    let (pos, content) = cx.global::<OpenMenu>().0.clone()?;
+    if let MenuContent::Player(items) = content {
+        return Some(player_menu(pos, items, max_h));
+    }
+    let body = match content {
+        MenuContent::View(view) => view.into_any_element(),
+        MenuContent::Player(_) => unreachable!(),
+        MenuContent::Items(items) => div()
+            .children(items.into_iter().enumerate().map(|(i, it)| {
+                let act = it.action.clone();
+                div()
+                    .id(SharedString::from(format!("mi-{i}")))
+                    .flex()
+                    .items_center()
+                    .gap_4()
+                    .px_4()
+                    .h_9()
+                    .cursor_pointer()
+                    .text_sm()
+                    .text_color(p.text)
+                    .hover(move |s| s.bg(p.hover))
+                    .child(icon(it.icon).size_5().text_color(p.text))
+                    .child(it.label.clone())
+                    .on_click(move |_, window, cx| {
+                        cx.set_global(OpenMenu(None));
+                        act(window, cx);
+                        cx.refresh_windows();
+                    })
+            }))
+            .into_any_element(),
+    };
+    Some(
+        deferred(
+            anchored().position(pos).snap_to_window_with_margin(px(8.)).child(
+                div()
+                    .id("ctx-menu")
+                    .occlude()
+                    .min_w(px(240.))
+                    .max_h(max_h)
+                    .overflow_y_scroll()
+                    .py_2()
+                    .rounded_xl()
+                    .bg(p.surface2)
+                    .border_1()
+                    .border_color(p.border)
+                    .shadow_xl()
+                    .on_mouse_down_out(|_, _, cx| {
+                        cx.set_global(OpenMenu(None));
+                        cx.refresh_windows();
+                    })
+                    .child(body),
+            ),
+        )
+        .with_priority(3)
+        .into_any_element(),
+    )
+}
+
+fn player_menu(pos: Point<Pixels>, items: Vec<MenuItem>, max_h: Pixels) -> AnyElement {
     let text = hsla(0., 0., 0.933, 1.);
     let rows = items.into_iter().enumerate().map(move |(i, it)| {
         let act = it.action.clone();
@@ -4316,6 +4504,8 @@ fn player_menu(pos: Point<Pixels>, items: Vec<MenuItem>) -> AnyElement {
                 .id("ctx-menu")
                 .occlude()
                 .w(px(270.))
+                .max_h(max_h)
+                .overflow_y_scroll()
                 .py_2()
                 .rounded(px(12.))
                 // youtube.com blurs what's behind its 60% black; without a blur, a darker fill keeps it readable

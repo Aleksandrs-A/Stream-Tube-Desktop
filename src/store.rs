@@ -65,6 +65,8 @@ pub struct Settings {
     pub hide_shorts: bool,
     pub hide_live: bool,
     pub hide_upcoming: bool,
+    /// leave out videos only channel members can watch (#327)
+    pub hide_members_only: bool,
     pub hide_comments: bool,
     pub hide_related: bool,
     pub hide_watched_in_feed: bool,
@@ -215,6 +217,7 @@ impl Default for Settings {
             hide_shorts: false,
             hide_live: false,
             hide_upcoming: false,
+            hide_members_only: false,
             hide_comments: false,
             hide_related: false,
             hide_watched_in_feed: false,
@@ -1520,6 +1523,9 @@ pub fn is_filtered(v: &VideoItem, s: &Settings) -> bool {
         return true;
     }
     if s.hide_upcoming && v.is_upcoming {
+        return true;
+    }
+    if s.hide_members_only && v.is_members_only {
         return true;
     }
     if s.hidden_videos.iter().any(|(id, _)| id == &v.id) {

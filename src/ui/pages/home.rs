@@ -331,7 +331,8 @@ impl HomePage {
                         // only the subscriptions: popular videos from unrelated channels mixed
                         // in here read as random videos in the feed
                         let items: Vec<Item> = feed.into_iter().take(80).map(Item::Video).collect();
-                        return Ok((freshen(items), None));
+                        // newest first, but one channel that uploads a lot doesn't fill the screen (#309)
+                        return Ok((freshen(crate::recommend::spread_by_channel(items)), None));
                     }
                     // no subscriptions: popular from several categories, interleaved
                     let lists: Vec<Vec<Item>> = std::thread::scope(|s| {

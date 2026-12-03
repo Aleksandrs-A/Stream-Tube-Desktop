@@ -231,6 +231,7 @@ pub(crate) fn parse_tile(t: &Value) -> Option<VideoItem> {
         published_text: published,
         is_live,
         playlist_id: show_playlist,
+        is_members_only: crate::api::json::is_members_only(t),
         ..Default::default()
     })
 }
@@ -294,6 +295,7 @@ fn parse_video_renderer(r: &Value) -> Option<VideoItem> {
         is_short,
         is_upcoming,
         playlist_id: None,
+        is_members_only: crate::api::json::is_members_only(r),
     })
 }
 
@@ -461,6 +463,7 @@ fn parse_lockup(l: &Value) -> Option<Item> {
                 is_live,
                 is_upcoming,
                 is_short,
+                is_members_only: crate::api::json::is_members_only(l),
                 ..Default::default()
             }))
         }
@@ -1160,6 +1163,26 @@ fn description_links(attributed: &Value, text: &str) -> Vec<DescriptionLink> {
     links
 }
 
+/// The watch page's details, with an "Up next" column even when YouTube sends
+/// none: it does that for some videos, often past live streams with a chat
+/// replay (#350), and then the channel's latest uploads stand in, so autoplay
+/// still has a next video. (Recommendations use `watch_next`: they want only
+/// YouTube's own related videos.)
+pub fn watch_page(video_id: &str, playlist_id: Option<&str>) -> Result<WatchInfo> {
+    let mut w = watch_next(video_id, playlist_id)?;
+    if w.related.is_empty() && !w.channel.id.is_empty() {
+        if let Ok(uploads) = channel(&w.channel.id, Some(crate::feed::VIDEOS_TAB)) {
+            w.related = uploads
+                .page
+                .items
+                .into_iter()
+                .filter(|item| matches!(item, Item::Video(v) if v.id != video_id))
+                .collect();
+        }
+    }
+    Ok(w)
+}
+
 pub fn watch_next(video_id: &str, playlist_id: Option<&str>) -> Result<WatchInfo> {
     let mut body = json!({ "videoId": video_id, "contentCheckOk": true, "racyCheckOk": true });
     if let Some(p) = playlist_id {
@@ -1784,6 +1807,28 @@ mod tests {
     }
 
     #[test]
+    fn members_only_badge_in_any_language() {
+        // web lockup (channel Videos tab / playlists), label in the account's language
+        let lockup = json!({ "lockupViewModel": {
+            "contentId": "abc", "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+            "metadata": { "lockupMetadataViewModel": { "title": { "content": "T" },
+                "metadata": { "contentMetadataViewModel": { "metadataRows": [
+                    { "badges": [{ "badgeViewModel": { "badgeText": "Endast medlemmar", "badgeStyle": "BADGE_MEMBERS_ONLY", "iconName": "SPONSORSHIP_STAR" } }] }
+                ] } } } } } });
+        // TV tile (signed-in feeds, playlists)
+        let tile = json!({ "tileRenderer": {
+            "contentId": "def", "contentType": "TILE_CONTENT_TYPE_VIDEO",
+            "metadata": { "tileMetadataRenderer": { "title": { "simpleText": "T" }, "lines": [
+                { "lineRenderer": { "items": [{ "lineItemRenderer": { "badge": { "metadataBadgeRenderer": {
+                    "style": "BADGE_STYLE_TYPE_MEMBERS_ONLY", "label": "Endast medlemmar", "icon": { "iconType": "SPONSORSHIP_STAR" } } } } }] } }
+            ] } } } });
+        let plain = json!({ "videoRenderer": { "videoId": "ghi", "title": { "simpleText": "T" } } });
+        let items = collect_items(&json!({ "contents": [lockup, tile, plain] })).items;
+        let flags: Vec<_> = items.iter().filter_map(|i| i.as_video()).map(|v| (v.id.as_str(), v.is_members_only)).collect();
+        assert_eq!(flags, [("abc", true), ("def", true), ("ghi", false)]);
+    }
+
+    #[test]
     #[ignore]
     fn live_search() {
         let mut page = search("rust programming", &SearchFilter::default()).unwrap();
@@ -1801,6 +1846,17 @@ mod tests {
                 page = search_continue(page.continuation.as_deref().unwrap()).unwrap();
             }
         }
+    }
+
+    /// A past live stream YouTube sends no "Up next" for (#350): the channel's
+    /// uploads stand in.
+    #[test]
+    #[ignore]
+    fn live_watch_without_related() {
+        let w = watch_page("1dMuR5g0rlI", None).unwrap();
+        println!("{} related", w.related.len());
+        assert!(!w.related.is_empty());
+        assert!(w.related.iter().all(|i| !matches!(i, Item::Video(v) if v.id == "1dMuR5g0rlI")));
     }
 
     #[test]
@@ -2167,3 +2223,4 @@ mod channel_tab_tests {
         }
     }
 }
+

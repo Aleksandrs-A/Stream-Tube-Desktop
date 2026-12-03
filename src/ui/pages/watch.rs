@@ -46,6 +46,8 @@ pub struct WatchPage {
     votes: Option<Votes>,
     /// the like state when the counts were fetched, already part of them
     counted_rating: i8,
+    /// the like or dislike just clicked and a count of clicks, for its animation
+    rating_pop: (i8, u64),
     desc_expanded: bool,
     comments: Option<Load<CommentPage>>,
     comments_more_loading: bool,
@@ -160,6 +162,7 @@ impl WatchPage {
             info: Load::Loading,
             votes: None,
             counted_rating: 0,
+            rating_pop: (0, 0),
             desc_expanded: false,
             comments: None,
             comments_more_loading: false,
@@ -448,7 +451,7 @@ impl WatchPage {
             }).detach();
         }
         cx.spawn(async move |this, cx| {
-            let info = blocking(move || innertube::watch_next(&id, pid.as_deref())).await;
+            let info = blocking(move || innertube::watch_page(&id, pid.as_deref())).await;
             let _ = this.update(cx, |this, cx| {
                 match info {
                     Ok(w) => {
@@ -516,6 +519,7 @@ impl WatchPage {
                         if let (Some(pid), Some(list)) = (this.playlist_id.clone(), w.playlist.as_ref()) {
                             crate::ui::music::note_playlist_title(&pid, &list.title, cx);
                         }
+                        crate::ui::app::remember_title(&w.id, &w.title);
                         this.info = Load::Ready(w);
                         if has_chat {
                             this.start_chat(cx);
@@ -827,13 +831,18 @@ impl WatchPage {
                                                     .pr_3()
                                                     .rounded_l_full()
                                                     .cursor_pointer()
-                                                    .when(rating == 1, |d| d.bg(p.hover))
                                                     .hover(move |st| st.bg(p.hover))
-                                                    .child(icon("thumbs-up").size_5().text_color(if rating == 1 { p.accent } else { p.text }))
+                                                    .active(move |st| st.bg(p.pressed()))
+                                                    .child(rating_icon(1, rating, self.rating_pop, p.text))
                                                     .child(likes)
                                                     .on_click({
                                                         let id = w.id.clone();
-                                                        move |_, _, cx| set_rating(&id, if rating == 1 { 0 } else { 1 }, cx)
+                                                        cx.listener(move |this, _, _, cx| {
+                                                            let to = if rating == 1 { 0 } else { 1 };
+                                                            set_rating(&id, to, cx);
+                                                            this.rating_pop = (to, this.rating_pop.1 + 1);
+                                                            cx.notify();
+                                                        })
                                                     }),
                                             )
                                             .child(div().w(px(1.)).h_6().bg(p.border))
@@ -848,13 +857,18 @@ impl WatchPage {
                                                     .pr_4()
                                                     .rounded_r_full()
                                                     .cursor_pointer()
-                                                    .when(rating == -1, |d| d.bg(p.hover))
                                                     .hover(move |st| st.bg(p.hover))
-                                                    .child(icon("thumbs-down").size_5().text_color(if rating == -1 { p.accent } else { p.text }))
+                                                    .active(move |st| st.bg(p.pressed()))
+                                                    .child(rating_icon(-1, rating, self.rating_pop, p.text))
                                                     .when_some(dislikes, |d, t| d.child(t))
                                                     .on_click({
                                                         let id = w.id.clone();
-                                                        move |_, _, cx| set_rating(&id, if rating == -1 { 0 } else { -1 }, cx)
+                                                        cx.listener(move |this, _, _, cx| {
+                                                            let to = if rating == -1 { 0 } else { -1 };
+                                                            set_rating(&id, to, cx);
+                                                            this.rating_pop = (to, this.rating_pop.1 + 1);
+                                                            cx.notify();
+                                                        })
                                                     }),
                                             ),
                                     )
@@ -1646,12 +1660,13 @@ impl WatchPage {
             (id, title, channel, r.queue.clone(), r.queue_pos)
         };
         let width = ui.content_width.max(px(320.));
-        // the page area: the window minus the top bar and the music bar
-        let height = (ui.viewport.height - px(56. + music::BAR_HEIGHT)).max(px(240.));
+        // the page area: the window minus the top bar, tab bar (when shown) and music bar
+        let top_chrome = 56. + if ui.tab_bar_open { crate::ui::app::TAB_BAR_HEIGHT } else { 0. };
+        let height = (ui.viewport.height - px(top_chrome + music::BAR_HEIGHT)).max(px(240.));
         let two_col = width > px(900.);
         let side_w = if two_col { px(440.) } else { width };
         let art_w = if two_col { width - side_w - px(48.) } else { width };
-        let art_h = height - px(48. + 56. + 72.);
+        let art_h = (height - px(48. + 56. + 72.)).max(px(64.));
 
         let segment = |label: &'static str, video: bool| {
             let active = m.video == video;
@@ -1677,10 +1692,19 @@ impl WatchPage {
             .child(pill("music-leave", Some("x"), "Leave music mode", cx).on_click(|_, _, cx| music::set(false, cx)));
         let art = if m.video {
             let w = art_w.min(art_h * (16. / 9.));
-            div().w(w).h(w * (9. / 16.)).rounded_xl().overflow_hidden().bg(black()).child(crate::ui::slot::player_slot(cx))
+            div().w(w).h(w * (9. / 16.)).rounded_xl().overflow_hidden().bg(black()).child(crate::ui::slot::player_slot(cx)).into_any_element()
         } else {
             let size = art_w.min(art_h).min(px(720.));
-            div().size(size).rounded_xl().overflow_hidden().bg(p.surface).shadow_2xl().child(music::cover(&id, px(12.)))
+            div()
+                .id("music-cover")
+                .size(size)
+                .rounded_xl()
+                .overflow_hidden()
+                .bg(p.surface)
+                .shadow_2xl()
+                .on_scroll(|ev, _, cx| music::scroll_volume(ev, cx))
+                .child(music::cover(&id, px(12.)))
+                .into_any_element()
         };
         let left = div()
             .flex()
@@ -2004,6 +2028,37 @@ impl Render for WatchPage {
         };
         page_scroll("watch-scroll", &self.scroll).child(body).into_any_element()
     }
+}
+
+/// The like (`value` 1) or dislike (-1) thumb, solid when it's the rating, as on
+/// youtube.com. The one just clicked tilts and pops once (`pop`: the rating
+/// clicked and a click count that restarts the animation).
+pub(crate) fn rating_icon(value: i8, rating: i8, pop: (i8, u64), color: Hsla) -> AnyElement {
+    let on = rating == value;
+    let name = match (value, on) {
+        (1, true) => "thumbs-up-fill",
+        (1, false) => "thumbs-up",
+        (_, true) => "thumbs-down-fill",
+        (_, false) => "thumbs-down",
+    };
+    let thumb = icon(name).size_5().text_color(color);
+    if !on || pop.0 != value || pop.1 == 0 {
+        return thumb.into_any_element();
+    }
+    // up for a like, down for a dislike: a tilt toward the thumb and back, with a
+    // quick swell
+    let tilt = if value == 1 { -0.35 } else { 0.35 };
+    thumb
+        .with_animation(
+            (if value == 1 { "like-pop" } else { "dislike-pop" }, pop.1),
+            Animation::new(std::time::Duration::from_millis(420)).with_easing(ease_in_out),
+            move |thumb, t| {
+                let swell = (std::f32::consts::PI * t).sin();
+                let scale = 1.0 + 0.3 * swell;
+                thumb.with_transformation(Transformation::scale(size(scale, scale)).with_rotation(radians(tilt * swell)))
+            },
+        )
+        .into_any_element()
 }
 
 /// A like or dislike count, exact below a million (with separators) so that
