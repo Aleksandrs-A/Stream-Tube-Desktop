@@ -10,6 +10,7 @@ use crate::ui::cards::*;
 use crate::ui::widgets::*;
 use crate::ui::*;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::tooltip::Tooltip;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -1607,6 +1608,7 @@ impl WatchPage {
         }
         let plc2 = pl.clone();
         let plc3 = pl.clone();
+        let plc4 = pl.clone();
         Some(
             div()
                 .flex()
@@ -1643,6 +1645,19 @@ impl WatchPage {
                                 .child(icon_button("q-shuffle", "shuffle", cx).on_click(move |_, _, cx| {
                                     plc2.update(cx, |p, cx| p.shuffle_queue(cx));
                                 }))
+                                .child(
+                                    icon_button("q-rm-watched", "list-x", cx)
+                                        .tooltip(|window, cx| Tooltip::new(translate("Remove watched")).build(window, cx))
+                                        .on_click(move |_, _, cx| {
+                                            let watched: HashSet<String> = store::progress_map().into_keys().collect();
+                                            let n = plc4.update(cx, |p, cx| p.remove_watched(&watched, cx));
+                                            if n == 0 {
+                                                toast(cx, translate("No watched videos in the queue"));
+                                            } else {
+                                                toast(cx, tf!("Removed {0} watched videos", n));
+                                            }
+                                        }),
+                                )
                                 .child(icon_button("q-clear", "x", cx).on_click(move |_, _, cx| {
                                     plc3.update(cx, |p, cx| p.clear_queue(cx));
                                 })),

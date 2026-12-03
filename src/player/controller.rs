@@ -884,6 +884,20 @@ impl Player {
         cx.notify();
     }
 
+    /// Drops watched videos from the queue, keeping the one that is playing.
+    /// Returns how many were removed.
+    pub fn remove_watched(&mut self, watched: &HashSet<String>, cx: &mut Context<Self>) -> usize {
+        let before = self.queue.len();
+        self.queue_pos = retain_unwatched(&mut self.queue, self.queue_pos, watched);
+        let removed = before - self.queue.len();
+        if removed > 0 {
+            self.queue_scroll_y = None;
+            cx.emit(PlayerEvent::QueueChanged);
+            cx.notify();
+        }
+        removed
+    }
+
     pub fn shuffle_queue(&mut self, cx: &mut Context<Self>) {
         use rand::seq::SliceRandom;
         let cur = self.queue_pos.and_then(|i| self.queue.get(i).cloned());
@@ -2623,6 +2637,58 @@ fn extend_queue(
         queue[after..].shuffle(rng);
     }
     added
+}
+
+/// Removes watched videos while keeping the playing one, and returns its new index.
+/// Works on IDs, so it also cleans up a shuffled queue where watched videos are scattered.
+fn retain_unwatched(queue: &mut Vec<VideoItem>, pos: Option<usize>, watched: &HashSet<String>) -> Option<usize> {
+    let current = pos.and_then(|i| queue.get(i)).map(|v| v.id.clone());
+    queue.retain(|v| current.as_deref() == Some(v.id.as_str()) || !watched.contains(&v.id));
+    current.and_then(|id| queue.iter().position(|v| v.id == id))
+}
+
+#[cfg(test)]
+mod queue_watched_tests {
+    use super::*;
+
+    fn vids(ids: &[&str]) -> Vec<VideoItem> {
+        ids.iter().map(|id| VideoItem { id: (*id).to_string(), ..Default::default() }).collect()
+    }
+
+    fn watched(ids: &[&str]) -> HashSet<String> {
+        ids.iter().map(|id| (*id).to_string()).collect()
+    }
+
+    #[::core::prelude::v1::test]
+    fn removes_watched_videos_and_moves_the_position() {
+        let mut q = vids(&["a", "b", "c", "d"]);
+        assert_eq!(retain_unwatched(&mut q, Some(2), &watched(&["a", "c"])), Some(1));
+        assert_eq!(q.iter().map(|v| v.id.as_str()).collect::<Vec<_>>(), ["b", "c", "d"]);
+    }
+
+    #[::core::prelude::v1::test]
+    fn removes_scattered_watched_videos_after_shuffle() {
+        let mut q = vids(&["a", "b", "c", "d", "e"]);
+        assert_eq!(retain_unwatched(&mut q, Some(3), &watched(&["b", "e"])), Some(2));
+        assert_eq!(q.iter().map(|v| v.id.as_str()).collect::<Vec<_>>(), ["a", "c", "d"]);
+    }
+
+    #[::core::prelude::v1::test]
+    fn keeps_the_playing_video_even_when_it_is_watched() {
+        let mut q = vids(&["a", "b", "c"]);
+        assert_eq!(retain_unwatched(&mut q, Some(1), &watched(&["b"])), Some(1));
+        assert_eq!(q.len(), 3);
+        let mut q = vids(&["a", "b", "c"]);
+        assert_eq!(retain_unwatched(&mut q, Some(1), &watched(&["a", "b", "c"])), Some(0));
+        assert_eq!(q.iter().map(|v| v.id.as_str()).collect::<Vec<_>>(), ["b"]);
+    }
+
+    #[::core::prelude::v1::test]
+    fn without_a_current_video_only_unwatched_items_stay() {
+        let mut q = vids(&["a", "b", "c"]);
+        assert_eq!(retain_unwatched(&mut q, None, &watched(&["a", "c"])), None);
+        assert_eq!(q.iter().map(|v| v.id.as_str()).collect::<Vec<_>>(), ["b"]);
+    }
 }
 
 #[cfg(test)]
