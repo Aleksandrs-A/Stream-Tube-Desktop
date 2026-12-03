@@ -30,12 +30,13 @@ struct LiveChat {
 
 const CHAT_KEEP: usize = 250;
 
-struct CommentDraft {
-    parent: Option<String>,
-    params: String,
-    account: Arc<()>,
-    input: Entity<InputState>,
-    sending: bool,
+/// A comment or reply being written (the Shorts panel uses it too).
+pub(crate) struct CommentDraft {
+    pub(crate) parent: Option<String>,
+    pub(crate) params: String,
+    pub(crate) account: Arc<()>,
+    pub(crate) input: Entity<InputState>,
+    pub(crate) sending: bool,
 }
 
 pub struct WatchPage {
@@ -834,7 +835,7 @@ impl WatchPage {
                                                     .cursor_pointer()
                                                     .hover(move |st| st.bg(p.hover))
                                                     .active(move |st| st.bg(p.pressed()))
-                                                    .child(rating_icon(1, rating, self.rating_pop, p.text))
+                                                    .child(rating_icon(1, rating, self.rating_pop, p.text, px(20.)))
                                                     .child(likes)
                                                     .on_click({
                                                         let id = w.id.clone();
@@ -860,7 +861,7 @@ impl WatchPage {
                                                     .cursor_pointer()
                                                     .hover(move |st| st.bg(p.hover))
                                                     .active(move |st| st.bg(p.pressed()))
-                                                    .child(rating_icon(-1, rating, self.rating_pop, p.text))
+                                                    .child(rating_icon(-1, rating, self.rating_pop, p.text, px(20.)))
                                                     .when_some(dislikes, |d, t| d.child(t))
                                                     .on_click({
                                                         let id = w.id.clone();
@@ -1027,7 +1028,11 @@ impl WatchPage {
         draft.sending = true;
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let result = blocking(move || innertube::post_comment(&account, &params, &text)).await;
+            let reply = parent.is_some();
+            let result = blocking(move || {
+                if reply { innertube::post_reply(&account, &params, &text) } else { innertube::post_comment(&account, &params, &text) }
+            })
+            .await;
             let _ = this.update(cx, |this, cx| {
                 match result {
                     Ok(()) => {
@@ -1208,6 +1213,8 @@ impl WatchPage {
                             div()
                                 .id(SharedString::from(format!("cr-btn-{}", c.id)))
                                 .flex()
+                                // as wide as its text (it stretched across the column)
+                                .self_start()
                                 .items_center()
                                 .gap_2()
                                 .px_3()
@@ -1217,7 +1224,9 @@ impl WatchPage {
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(p.link)
                                 .cursor_pointer()
-                                .hover(move |s| s.bg(p.hover))
+                                // youtube.com tints its replies button blue on hover and press
+                                .hover(move |s| s.bg(p.link.opacity(0.15)))
+                                .active(move |s| s.bg(p.link.opacity(0.25)))
                                 .child(icon(if open { "chevron-up" } else { "chevron-down" }).size_4().text_color(p.link))
                                 .child(reply_count_label(&c.reply_count))
                                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -2034,7 +2043,7 @@ impl Render for WatchPage {
 /// The like (`value` 1) or dislike (-1) thumb, solid when it's the rating, as on
 /// youtube.com. The one just clicked tilts and pops once (`pop`: the rating
 /// clicked and a click count that restarts the animation).
-pub(crate) fn rating_icon(value: i8, rating: i8, pop: (i8, u64), color: Hsla) -> AnyElement {
+pub(crate) fn rating_icon(value: i8, rating: i8, pop: (i8, u64), color: Hsla, icon_size: Pixels) -> AnyElement {
     let on = rating == value;
     let name = match (value, on) {
         (1, true) => "thumbs-up-fill",
@@ -2042,7 +2051,7 @@ pub(crate) fn rating_icon(value: i8, rating: i8, pop: (i8, u64), color: Hsla) ->
         (_, true) => "thumbs-down-fill",
         (_, false) => "thumbs-down",
     };
-    let thumb = icon(name).size_5().text_color(color);
+    let thumb = icon(name).size(icon_size).text_color(color);
     if !on || pop.0 != value || pop.1 == 0 {
         return thumb.into_any_element();
     }

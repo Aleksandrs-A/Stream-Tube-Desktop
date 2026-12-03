@@ -833,6 +833,23 @@ pub fn history_add(v: &VideoItem) {
     }
 }
 
+/// Fills in a history entry saved before its details were known (a Short from
+/// the Shorts feed has no title until its page loads), keeping when it was
+/// watched. Entries that already have a title are left alone.
+pub fn history_fill_details(v: &VideoItem) {
+    if !settings_snapshot().history_enabled || v.title.is_empty() {
+        return;
+    }
+    let Ok(j) = serde_json::to_string(v) else { return };
+    let conn = db().lock();
+    if let Err(error) = conn.execute(
+        "UPDATE history SET json=?2 WHERE video_id=?1 AND json_extract(json, '$.title') = ''",
+        params![v.id, j],
+    ) {
+        eprintln!("streamtube: could not update watch history: {error}");
+    }
+}
+
 fn migrate_history_sync(conn: &Connection) {
     for col in [
         "local_min REAL",

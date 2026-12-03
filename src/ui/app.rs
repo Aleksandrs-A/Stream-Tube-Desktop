@@ -58,12 +58,19 @@ pub struct UiState {
     pub windowed: bool,
     pub sidebar_open: bool,
     pub tab_bar_open: bool,
+    /// the menu drawer is open over the page (the player dims under its scrim)
+    pub drawer_open: bool,
     pub content_width: Pixels,
     pub viewport: Size<Pixels>,
 }
 impl Global for UiState {}
 
 const COLLAPSED_SIDEBAR_WIDTH: f32 = 88.0;
+/// youtube.com's menu breakpoints: narrower than the first, the menu shrinks to the rail;
+/// narrower than the second it is hidden. Either way the menu button then slides the
+/// full menu over the page, as it does on watch pages.
+const RAIL_BELOW: f32 = 1000.0;
+const NO_SIDEBAR_BELOW: f32 = 800.0;
 pub const TAB_BAR_HEIGHT: f32 = 38.0;
 
 pub struct AppHandle(pub WeakEntity<AppView>);
@@ -203,6 +210,19 @@ pub fn navigate(route: Route, window: &mut Window, cx: &mut App) {
 }
 
 /// Opens a page in a new tab, in the background unless `switch` is set.
+/// youtube.com stops a Short when you leave the Shorts page (for anything but a
+/// video): it doesn't play on in the mini player.
+fn pause_short_on_leave(old: &Route, new: &Route, cx: &mut App) {
+    if matches!(old, Route::Shorts(_)) && !matches!(new, Route::Shorts(_) | Route::Watch { .. }) {
+        player(cx).update(cx, |p, cx| {
+            if p.video.as_ref().is_some_and(|v| v.is_short) && !p.paused {
+                p.set_paused(true, cx);
+                cx.notify();
+            }
+        });
+    }
+}
+
 /// Whether the watch page for `video_id` is the page on screen (not one kept in
 /// the back history while the video plays in the mini player).
 pub(crate) fn showing_watch_page(video_id: &str, cx: &App) -> bool {
@@ -260,18 +280,7 @@ pub fn go_back(window: &mut Window, cx: &mut App) {
 pub fn go_back_keep_playing(window: &mut Window, cx: &mut App) {
     exit_fullscreen(window, cx);
     if let Some(app) = cx.try_global::<AppHandle>().and_then(|h| h.0.upgrade()) {
-        app.update(cx, |a, cx| {
-            // skip earlier watch pages (videos picked from "Up next"): going back to one
-            // would load that video instead of keeping this one in the mini player (#321)
-            while matches!(a.history.last(), Some((Route::Watch { .. } | Route::Shorts(_), _))) {
-                a.history.pop();
-            }
-            if a.history.is_empty() {
-                a.go(Route::Home, window, cx);
-            } else {
-                a.back(window, cx);
-            }
-        });
+        app.update(cx, |a, cx| a.leave_to_mini_player(window, cx));
     }
 }
 
@@ -901,11 +910,25 @@ pub struct AppView {
 }
 
 impl AppView {
+    /// Leaves the watch page for the page before it, the video playing on in the
+    /// mini player. Earlier watch pages (videos picked from "Up next") are
+    /// skipped: going back to one would load that video instead (#321).
+    fn leave_to_mini_player(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        while matches!(self.history.last(), Some((Route::Watch { .. } | Route::Shorts(_), _))) {
+            self.history.pop();
+        }
+        if self.history.is_empty() {
+            self.go(Route::Home, window, cx);
+        } else {
+            self.back(window, cx);
+        }
+    }
+
     fn mini_video(player: &Player) -> Option<&VideoItem> {
         // a finished video leaves the mini player, unless autoplay is about to play
-        // the next one in it
+        // the next one in it; a paused Short (left on the Shorts page) isn't shown
         let continues = player.autoplay_next.is_some() && store::settings_snapshot().autoplay_next;
-        player.video.as_ref().filter(|_| !player.eof || continues)
+        player.video.as_ref().filter(|v| (!player.eof || continues) && !(v.is_short && player.paused))
     }
 
     /// When a video ends while another page is open, the next one plays in the mini
@@ -1571,7 +1594,8 @@ impl AppView {
         col.into_any_element()
     }
 
-    fn account_button(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    /// The account's avatar, or the "Sign in" button (just its icon when `compact`).
+    fn account_button(&mut self, compact: bool, cx: &mut Context<Self>) -> AnyElement {
         let p = pal(cx);
         if !crate::api::auth::signed_in() {
             return div()
@@ -1579,9 +1603,11 @@ impl AppView {
                 .flex()
                 .flex_none()
                 .items_center()
+                .justify_center()
                 .gap_2()
                 .h_9()
-                .px_3()
+                .when(compact, |d| d.w_9())
+                .when(!compact, |d| d.px_3())
                 .ml_2()
                 .rounded_full()
                 .border_1()
@@ -1592,7 +1618,8 @@ impl AppView {
                 .cursor_pointer()
                 .hover(move |s| s.bg(p.hover))
                 .child(icon("circle-user").size_5().text_color(p.link))
-                .child(t("Sign in"))
+                .when(!compact, |d| d.child(t("Sign in")))
+                .when(compact, |d| d.tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new(t("Sign in")).build(window, cx)))
                 .on_click(cx.listener(|this, _, _, cx| this.start_sign_in(cx)))
                 .into_any_element();
         }
@@ -1698,6 +1725,7 @@ impl AppView {
         let page = build_page(&route, window, cx);
         let old_route = std::mem::replace(&mut self.route, route);
         let old_page = std::mem::replace(&mut self.page, page);
+        pause_short_on_leave(&old_route, &self.route, cx);
         // Don't keep stale watch pages in history for the same video
         self.history.push((old_route, old_page));
         if self.history.len() > 40 {
@@ -2087,6 +2115,7 @@ impl AppView {
             crate::ui::slot::clear_slot(cx);
             let cur_r = std::mem::replace(&mut self.route, r);
             let cur_p = std::mem::replace(&mut self.page, p);
+            pause_short_on_leave(&cur_r, &self.route, cx);
             self.forward.push((cur_r, cur_p));
             if cx.global::<UiState>().fullscreen && !matches!(self.route, Route::Watch { .. } | Route::Shorts(_)) {
                 toggle_fullscreen(window, cx);
@@ -2108,6 +2137,7 @@ impl AppView {
             crate::ui::slot::clear_slot(cx);
             let cur_r = std::mem::replace(&mut self.route, r);
             let cur_p = std::mem::replace(&mut self.page, p);
+            pause_short_on_leave(&cur_r, &self.route, cx);
             self.history.push((cur_r, cur_p));
             if cx.global::<UiState>().fullscreen && !matches!(self.route, Route::Watch { .. } | Route::Shorts(_)) {
                 toggle_fullscreen(window, cx);
@@ -2576,6 +2606,12 @@ impl AppView {
                 cx.notify();
                 return;
             }
+            // an open menu drawer closes before Esc goes back a page
+            if self.drawer_open {
+                self.drawer_open = false;
+                cx.notify();
+                return;
+            }
             if search_focused {
                 self.show_suggestions = false;
                 window.focus(&self.focus, cx);
@@ -2764,12 +2800,13 @@ impl AppView {
             ("'", _) => toggle_windowed_fullscreen(window, cx),
             ("t", false) => toggle_theater_mode(cx),
             ("i", false) => {
-                if matches!(self.route, Route::Watch { .. } | Route::Shorts(_)) {
-                    if self.history.is_empty() {
-                        self.go(Route::Home, window, cx);
-                    } else {
-                        self.back(window, cx);
-                    }
+                if matches!(self.route, Route::Watch { .. }) && store::settings_snapshot().pip_always_on_top {
+                    // like the player's Miniplayer button: the floating window when chosen
+                    exit_fullscreen(window, cx);
+                    crate::ui::pip::open(cx);
+                } else if matches!(self.route, Route::Watch { .. } | Route::Shorts(_)) {
+                    exit_fullscreen(window, cx);
+                    self.leave_to_mini_player(window, cx);
                 } else if let Some(v) = p.read(cx).video.clone() {
                     let route = if v.is_short && !store::settings_snapshot().shorts_in_player {
                         Route::Shorts(Some(v.id))
@@ -2796,6 +2833,12 @@ impl AppView {
         let hist: std::collections::HashSet<String> = self.history_suggestions.iter().cloned().collect();
         let sel = self.sel_suggestion;
         let maximized = window.is_maximized();
+        // a narrow window drops the extras first, so the search box and the window's own
+        // buttons always fit (they used to be pushed off the right edge)
+        let width = window.viewport_size().width;
+        let rem = window.rem_size();
+        let roomy = width >= rem * 62.5;
+        let wide = width >= rem * 56.;
         let bar = div()
             .id("topbar")
             .flex()
@@ -2809,8 +2852,8 @@ impl AppView {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(icon_button("menu", "menu", cx).on_click(cx.listener(|this, _, _, cx| {
-                        if matches!(this.route, Route::Watch { .. }) {
+                    .child(icon_button("menu", "menu", cx).on_click(cx.listener(|this, _, window, cx| {
+                        if this.menu_is_drawer(window) {
                             this.drawer_open ^= true;
                         } else {
                             let ui = cx.global_mut::<UiState>();
@@ -2829,11 +2872,13 @@ impl AppView {
                             .when(!can_forward, |d| d.opacity(0.35))
                             .on_click(cx.listener(|this, _, window, cx| this.forward(window, cx))),
                     )
-                    .child(icon_button("refresh", "rotate-cw", cx).on_click(cx.listener(|this, _, window, cx| this.refresh(window, cx))))
-                    .child(
-                        icon_button("new-tab", "plus", cx)
-                            .on_click(cx.listener(|this, _, window, cx| this.new_tab(Route::Home, true, window, cx))),
-                    )
+                    .when(roomy, |d| {
+                        d.child(icon_button("refresh", "rotate-cw", cx).on_click(cx.listener(|this, _, window, cx| this.refresh(window, cx))))
+                            .child(
+                                icon_button("new-tab", "plus", cx)
+                                    .on_click(cx.listener(|this, _, window, cx| this.new_tab(Route::Home, true, window, cx))),
+                            )
+                    })
                     .child(
                         div()
                             .id("logo")
@@ -2845,11 +2890,11 @@ impl AppView {
                             .on_click(Self::open_route_click(Route::Home, cx))
                             .on_aux_click(Self::middle_click_new_tab(Route::Home, cx))
                             .child(crate::ui::logo(px(28.)))
-                            .child(crate::ui::wordmark(cx)),
+                            .when(wide, |d| d.child(crate::ui::wordmark(cx))),
                     ),
             )
             // Native caption hit testing must leave the controls clickable.
-            .child(drag_gap("drag-l").flex_1().min_w(px(24.)))
+            .child(drag_gap("drag-l").flex_1().min_w(px(8.)))
             .child(
                 div()
                     .relative()
@@ -2857,7 +2902,7 @@ impl AppView {
                     .items_center()
                     // YouTube-width search box that gives way on narrow windows
                     .flex_shrink(1.)
-                    .min_w(px(220.))
+                    .min_w(px(160.))
                     .w(px(640.))
                     .child(
                         div()
@@ -2949,15 +2994,16 @@ impl AppView {
                         )
                     }),
             )
-            .child(drag_gap("drag-r").flex_1().min_w(px(24.)))
+            .child(drag_gap("drag-r").flex_1().min_w(px(8.)))
             .child(
                 div()
                     .flex()
+                    .flex_none()
                     .items_center()
                     .gap_1()
                     .child(self.render_dl_button(cx))
                     .child(icon_button("settings", "settings", cx).on_click(cx.listener(|this, _, window, cx| this.go(Route::Settings, window, cx))))
-                    .child(self.account_button(cx))
+                    .child(self.account_button(!wide, cx))
                     .child(drag_gap("drag-c").w_3())
                     .child(window_controls(maximized, cx)),
             );
@@ -3127,13 +3173,18 @@ impl AppView {
             })
     }
 
-    fn render_sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    /// The menu slides over the page, instead of sitting beside it, on watch pages and
+    /// in narrow windows.
+    fn menu_is_drawer(&self, window: &Window) -> bool {
+        matches!(self.route, Route::Watch { .. }) || window.viewport_size().width < px(RAIL_BELOW)
+    }
+
+    /// The full menu, or the compact rail of the main destinations.
+    fn render_sidebar(&mut self, full: bool, cx: &mut Context<Self>) -> AnyElement {
         let p = pal(cx);
-        let ui = *cx.global::<UiState>();
         let route = self.route.clone();
-        let is_watch = matches!(route, Route::Watch { .. });
         let s = store::settings_snapshot();
-        if !ui.sidebar_open && !is_watch {
+        if !full {
             // compact rail
             let rail = |id: &'static str, ic: &'static str, label: &'static str, r: Route, active: bool, cx: &mut Context<Self>| {
                 Self::bind_sidebar_nav(
@@ -3332,13 +3383,13 @@ impl AppView {
         col.into_any_element()
     }
 
-    /// The sidebar as a slide-over on the watch page.
-    fn render_drawer(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.drawer_open || !matches!(self.route, Route::Watch { .. }) {
+    /// The sidebar as a slide-over (watch pages and narrow windows).
+    fn render_drawer(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.drawer_open || !self.menu_is_drawer(window) {
             return None;
         }
         let p = pal(cx);
-        let side = self.render_sidebar(cx);
+        let side = self.render_sidebar(true, cx);
         Some(
             div()
                 .absolute()
@@ -3346,29 +3397,41 @@ impl AppView {
                 .right_0()
                 .bottom_0()
                 .top(px(56.))
-                .flex()
+                // like youtube.com, the menu slides in over a fading scrim (the animations
+                // run once per opening: a closed drawer drops their state)
+                .child(
+                    div()
+                        .id("drawer-scrim")
+                        .absolute()
+                        .inset_0()
+                        .occlude()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.drawer_open = false;
+                            cx.notify();
+                        }))
+                        .with_animation(
+                            "drawer-scrim-in",
+                            Animation::new(std::time::Duration::from_millis(200)),
+                            |d, t| d.bg(hsla(0., 0., 0., 0.45 * t)),
+                        ),
+                )
                 .child(
                     div()
                         .id("drawer")
-                        .h_full()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
                         .bg(p.bg)
                         .border_r_1()
                         .border_color(p.border)
                         .shadow_2xl()
                         .occlude()
-                        .child(side),
-                )
-                .child(
-                    div()
-                        .id("drawer-scrim")
-                        .flex_1()
-                        .h_full()
-                        .bg(hsla(0., 0., 0., 0.45))
-                        .occlude()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.drawer_open = false;
-                            cx.notify();
-                        })),
+                        .child(side)
+                        .with_animation(
+                            "drawer-slide-in",
+                            Animation::new(std::time::Duration::from_millis(220)).with_easing(ease_out_quint()),
+                            |d, t| d.left(px(-250. * (1. - t))),
+                        ),
                 )
                 .into_any_element(),
         )
@@ -4045,12 +4108,18 @@ impl Render for AppView {
         // only on a change: writing a global notifies its observers, this view among them
         let vp = window.viewport_size();
         let tab_bar_open = self.tab_bar_visible();
+        if !self.menu_is_drawer(window) {
+            // widened past the breakpoint: the menu sits beside the page again
+            self.drawer_open = false;
+        }
+        let drawer_open = self.drawer_open;
         let ui = *cx.global::<UiState>();
-        if ui.viewport != vp || ui.shorts != is_shorts || ui.tab_bar_open != tab_bar_open {
+        if ui.viewport != vp || ui.shorts != is_shorts || ui.tab_bar_open != tab_bar_open || ui.drawer_open != drawer_open {
             let ui = cx.global_mut::<UiState>();
             ui.viewport = vp;
             ui.shorts = is_shorts;
             ui.tab_bar_open = tab_bar_open;
+            ui.drawer_open = drawer_open;
         }
         let fullscreen = ui.fullscreen && (is_watch || is_shorts);
         let mut root = div()
@@ -4137,11 +4206,11 @@ impl Render for AppView {
         if fullscreen {
             root = root.child(page_area.size_full());
         } else {
-            let sidebar = if is_watch {
-                // on watch pages the sidebar is an overlay drawer (like YouTube)
+            let sidebar = if is_watch || vp.width < px(NO_SIDEBAR_BELOW) {
+                // on watch pages and very narrow windows the menu is only the drawer (like YouTube)
                 None
             } else {
-                Some(self.render_sidebar(cx))
+                Some(self.render_sidebar(ui.sidebar_open && vp.width >= px(RAIL_BELOW), cx))
             };
             root = root.child(self.render_topbar(window, cx)).children(self.render_tabs(cx)).child(
                 div()
@@ -4162,7 +4231,7 @@ impl Render for AppView {
             }
             root = root.children(self.render_mini_player(cx)).children(self.render_mini_drag(cx));
             // deferred: drawn above the player, which `Shell` draws over this view
-            root = root.children(self.render_drawer(cx).map(deferred));
+            root = root.children(self.render_drawer(window, cx).map(deferred));
         }
         root = root.children(self.render_dl_panel(cx));
         root = root.children(self.render_menu(window, cx)).children(self.render_dialog(cx)).child(deferred(self.render_toasts(cx)).with_priority(5));

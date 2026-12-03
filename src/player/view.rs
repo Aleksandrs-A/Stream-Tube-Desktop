@@ -693,6 +693,16 @@ impl Render for PlayerView {
             }
         }
 
+        // the watch page's menu drawer dims the page; the video is drawn over the
+        // page, so it dims itself to match
+        if !mini && !self.pip && ui.drawer_open {
+            root = root.child(div().absolute().inset_0().with_animation(
+                "drawer-dim-in",
+                Animation::new(std::time::Duration::from_millis(200)),
+                |d, t| d.bg(hsla(0., 0., 0., 0.45 * t)),
+            ));
+        }
+
         let player = self.player.read(cx);
         if !mini {
             let big = !self.pip && (ui.fullscreen || ui.windowed);
