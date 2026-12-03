@@ -507,6 +507,7 @@ impl Render for PlayerView {
             .overflow_hidden()
             .when(mini, |d| d.rounded_t(radius))
             .when(round_all, |d| d.rounded_xl())
+            .when(self.drag_seek.is_some(), |d| d.cursor_pointer())
             .bg(black())
             .child({
                 let cell = self.root_bounds.clone();
@@ -1359,37 +1360,10 @@ impl PlayerView {
         // seek bar: one segment per chapter (2px gaps), hovered chapter grows
         let active = hover.is_some() || self.drag_seek.is_some();
         let hover_t = hover.map(|h| h as f64 * duration);
-        let mut spans: Vec<(f32, f32)> = Vec::new();
-        if duration > 0.0 && !chapters.is_empty() && !store::settings_snapshot().hide_chapters {
-            for (i, c) in chapters.iter().enumerate() {
-                let a = (c.start / duration).clamp(0.0, 1.0) as f32;
-                let b = chapters.get(i + 1).map(|n| (n.start / duration) as f32).unwrap_or(1.0).clamp(a, 1.0);
-                if b > a {
-                    spans.push((a, b));
-                }
-            }
-            if let Some(first) = spans.first_mut() {
-                first.0 = 0.0;
-            }
-        }
-        if spans.is_empty() {
-            spans.push((0.0, 1.0));
-        }
+        let spans = chapter_spans(&chapters, duration, store::settings_snapshot().hide_chapters);
         let multi = spans.len() > 1;
         let base_h = if active { 5. } else { 3. };
-        let sb_spans: Vec<(f32, f32, u32)> = if sb_show && duration > 0.0 {
-            segments
-                .iter()
-                .filter(|s| sb_actions.get(&s.category).is_some_and(|a| a != "off"))
-                .map(|s| {
-                    let a = (s.start / duration) as f32;
-                    let w = (((s.end - s.start) / duration) as f32).max(0.004);
-                    (a, a + w, services::sponsor_category_color(&s.category))
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let sb_spans = visible_sb_spans(&segments, duration, sb_show, &sb_actions);
         let mut bar = div()
             .id("seekbar")
             .relative()
@@ -1414,14 +1388,15 @@ impl PlayerView {
                     (right > left).then(|| div().absolute().top_0().left(relative(left)).h_full().w(relative(right - left)).bg(hsla(0., 0., 1., 0.4)))
                 }))
                 .when_some(hover, |d, hv| d.child(div().absolute().top_0().left_0().h_full().w(relative(local(hv))).bg(hsla(0., 0., 1., 0.5))))
-                // SponsorBlock segments sit under the played part, so the red
-                // progress still shows where playback is inside one (#285)
-                .children(sb_spans.iter().filter_map(|&(start, end, color)| {
-                    let left = local(start);
-                    let right = local(end);
-                    (right > left).then(|| div().absolute().top_0().left(relative(left)).h_full().w(relative(right - left)).bg(rgb(color)))
-                }))
-                .child(div().absolute().top_0().left_0().h_full().w(relative(local(frac))).bg(accent));
+                .child(div().absolute().top_0().left_0().h_full().w(relative(local(frac))).bg(accent))
+                // SponsorBlock segments sit above played progress with 0.7 opacity
+                // (matching the SponsorBlock extension) so passed segments stay visible
+                // while the played bar shows through underneath
+                .children(sb_spans.iter().filter_map(|s| {
+                    let left = local(s.start);
+                    let right = local(s.end);
+                    (right > left).then(|| div().absolute().top_0().left(relative(left)).h_full().w(relative(right - left)).bg(sb_segment_bg(s.color)))
+                }));
             bar = bar.child(
                 div()
                     .absolute()
@@ -1433,21 +1408,10 @@ impl PlayerView {
                     .child(seg),
             );
         }
-        // "Most replayed" graph above the bar while hovering it, like YouTube
-        if active && duration > 0.0 && !heatmap.is_empty() {
-            let mut graph = div().absolute().left_0().right_0().bottom(px(base_h + 2.)).h(px(34.));
-            for (start, len, k) in heatmap.iter().copied() {
-                graph = graph.child(
-                    div()
-                        .absolute()
-                        .bottom_0()
-                        .left(relative((start / duration) as f32))
-                        .w(relative((len / duration) as f32))
-                        .h(relative(k.clamp(0.04, 1.0)))
-                        .bg(hsla(0., 0., 1., 0.22)),
-                );
-            }
-            bar = bar.child(graph);
+        // "Most replayed" smooth curve above the bar while hovering it, like YouTube
+        let show_heatmap = active && duration > 0.0 && !heatmap.is_empty();
+        if show_heatmap {
+            bar = bar.child(render_heatmap(&heatmap, duration, base_h));
         }
         bar = bar.child(
             div()
@@ -1460,20 +1424,11 @@ impl PlayerView {
                 .bg(accent)
                 .when(!active, |d| d.invisible()),
         );
-        let bar = bar.on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|this, ev: &MouseDownEvent, _, cx| {
-                cx.stop_propagation();
-                let f = Self::frac_in(this.seek_bounds.get(), ev.position.x);
-                this.drag_seek = Some(f);
-                this.hover_frac = Some(f);
-                cx.notify();
-            }),
-        );
 
-        // hover preview: storyboard frame, chapter title, time
-        let preview = hover_t.map(|t| {
+        // hover preview: storyboard frame, chapter title, SponsorBlock category, time
+        let preview = hover.zip(hover_t).map(|(h, t)| {
             let chap = chapters.iter().rev().find(|c| c.start <= t).map(|c| c.title.clone()).filter(|_| multi);
+            let sb_labels = hovered_sb_categories(&sb_spans, h);
             let (fw, fh) = storyboard.as_ref().map(|sb| {
                 let k = 192.0 / sb.width.max(1) as f32;
                 (px(sb.width as f32 * k), px(sb.height as f32 * k))
@@ -1490,6 +1445,7 @@ impl PlayerView {
                         .border_2()
                         .border_color(white())
                         .bg(black())
+                        .shadow_lg()
                         .child(
                             img(SharedString::from(url))
                                 .absolute()
@@ -1500,21 +1456,73 @@ impl PlayerView {
                         ),
                 )
             });
+            let box_w = if sb_labels.is_empty() { fw } else { fw.max(px(240.)) };
             let b = self.seek_bounds.get();
-            let half = fw / 2.;
+            let half = box_w / 2.;
             let x = (b.size.width * (t / duration.max(0.001)) as f32).max(half).min((b.size.width - half).max(half));
+            let pill_bg = hsla(0., 0., 0., 0.78);
             div()
                 .absolute()
-                .bottom(px(64.))
+                .bottom(px(if show_heatmap { 102. } else { 70. }))
                 .left(x + px(12.) - half)
                 .flex()
                 .flex_col()
                 .items_center()
                 .gap_1()
-                .w(fw)
+                .w(box_w)
                 .children(sb_el)
-                .when_some(chap, |d, c| d.child(div().text_sm().text_color(white()).font_weight(FontWeight::MEDIUM).truncate().max_w_full().child(c)))
-                .child(div().text_sm().text_color(white()).font_weight(FontWeight::MEDIUM).child(format_duration(t as u64)))
+                .when_some(chap, |d, c| {
+                    d.child(
+                        div()
+                            .px_2()
+                            .py_0p5()
+                            .rounded_md()
+                            .bg(pill_bg)
+                            .shadow_md()
+                            .text_xs()
+                            .text_color(white())
+                            .font_weight(FontWeight::MEDIUM)
+                            .truncate()
+                            .max_w_full()
+                            .child(c),
+                    )
+                })
+                .when(!sb_labels.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .justify_center()
+                            .gap_1()
+                            .max_w_full()
+                            .children(sb_labels.into_iter().map(|(color, name)| {
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded_full()
+                                    .bg(pill_bg)
+                                    .shadow_md()
+                                    .max_w_full()
+                                    .child(div().flex_none().size_2().rounded_full().bg(rgb(color)))
+                                    .child(div().text_xs().text_color(white()).font_weight(FontWeight::MEDIUM).truncate().child(translate(name)))
+                            })),
+                    )
+                })
+                .child(
+                    div()
+                        .px_2()
+                        .py_0p5()
+                        .rounded_md()
+                        .bg(pill_bg)
+                        .shadow_md()
+                        .text_xs()
+                        .text_color(white())
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(format_duration(t as u64)),
+                )
         });
 
         let pp = self.player.clone();
@@ -1812,7 +1820,7 @@ impl PlayerView {
             .flex()
             .flex_col()
             .px_3()
-            .pt_10()
+            .pt(px(36.))
             .rounded_b_xl()
             .bg(linear_gradient(
                 0.,
@@ -1835,7 +1843,19 @@ impl PlayerView {
             .child(
                 div()
                     .id("seek-wrap")
-                    .py_2()
+                    .pt(px(12.))
+                    .pb(px(8.))
+                    .cursor_pointer()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            let f = Self::frac_in(this.seek_bounds.get(), ev.position.x);
+                            this.drag_seek = Some(f);
+                            this.hover_frac = Some(f);
+                            cx.notify();
+                        }),
+                    )
                     // the click is the bar's release; it's kept from the pause layer,
                     // so the seek it ends is finished here
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -2287,5 +2307,271 @@ impl PlayerView {
             .bottom(px(64.))
             .on_scroll(|_, _, cx| cx.stop_propagation())
             .child(panel.relative().right_0().bottom_0())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SbBarSpan {
+    pub start: f32,
+    pub end: f32,
+    pub color: u32,
+    pub category: String,
+}
+
+/// Semi-transparent SponsorBlock segment fill (~0.7 opacity, matching the
+/// SponsorBlock browser extension) so played progress shows through underneath.
+pub(crate) fn sb_segment_bg(color: u32) -> Hsla {
+    let mut c: Hsla = rgb(color).into();
+    c.a = 0.7;
+    c
+}
+
+/// Visible SponsorBlock segments in normalized [0, 1] seek-bar coordinates,
+/// sorted longest-first so shorter segments (such as highlights) paint on top.
+pub(crate) fn visible_sb_spans(
+    segments: &[services::Segment],
+    duration: f64,
+    enabled: bool,
+    actions: &std::collections::HashMap<String, String>,
+) -> Vec<SbBarSpan> {
+    if !enabled || duration <= 0.0 {
+        return Vec::new();
+    }
+    const MIN_W: f32 = 0.004;
+    let mut spans: Vec<(f64, SbBarSpan)> = segments
+        .iter()
+        .filter(|s| actions.get(&s.category).is_some_and(|a| a != "off") && s.start <= duration && s.end >= 0.0)
+        .map(|s| {
+            let orig_len = (s.end - s.start).max(0.0);
+            let mut start = ((s.start / duration) as f32).clamp(0.0, 1.0);
+            let mut end = ((s.end / duration) as f32).clamp(start, 1.0);
+            if end - start < MIN_W {
+                end = (start + MIN_W).min(1.0);
+                start = (end - MIN_W).max(0.0);
+            }
+            (
+                orig_len,
+                SbBarSpan { start, end, color: services::sponsor_category_color(&s.category), category: s.category.clone() },
+            )
+        })
+        .collect();
+    spans.sort_by(|a, b| b.0.total_cmp(&a.0));
+    spans.into_iter().map(|(_, s)| s).collect()
+}
+
+/// Distinct SponsorBlock categories covering `hover` (most specific first).
+pub(crate) fn hovered_sb_categories(spans: &[SbBarSpan], hover: f32) -> Vec<(u32, &'static str)> {
+    let mut out: Vec<(u32, &'static str)> = Vec::new();
+    for s in spans.iter().rev() {
+        if s.start <= hover && hover <= s.end {
+            let name = services::sponsor_category_name(&s.category);
+            if !out.iter().any(|&(_, n)| n == name) {
+                out.push((s.color, name));
+            }
+        }
+    }
+    out
+}
+
+/// Normalized [0, 1] chapter spans for the seek bar.
+pub(crate) fn chapter_spans(chapters: &[crate::api::types::Chapter], duration: f64, hide_chapters: bool) -> Vec<(f32, f32)> {
+    let mut spans = Vec::new();
+    if duration > 0.0 && !chapters.is_empty() && !hide_chapters {
+        for (i, c) in chapters.iter().enumerate() {
+            let a = (c.start / duration).clamp(0.0, 1.0) as f32;
+            let b = chapters.get(i + 1).map(|n| (n.start / duration) as f32).unwrap_or(1.0).clamp(a, 1.0);
+            if b > a {
+                spans.push((a, b));
+            }
+        }
+        if let Some(first) = spans.first_mut() {
+            first.0 = 0.0;
+        }
+    }
+    if spans.is_empty() {
+        spans.push((0.0, 1.0));
+    }
+    spans
+}
+
+fn smooth_heatmap_points(heatmap: &[(f64, f64, f32)], duration: f64) -> Vec<(f32, f32)> {
+    if duration <= 0.0 || heatmap.is_empty() {
+        return Vec::new();
+    }
+    let mut raw: Vec<(f32, f32)> = heatmap
+        .iter()
+        .map(|&(start, len, k)| (((start + len * 0.5) / duration).clamp(0.0, 1.0) as f32, k.clamp(0.0, 1.0)))
+        .collect();
+    raw.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+    let n = raw.len();
+    let mut pts = Vec::with_capacity(n + 2);
+    for i in 0..n {
+        let y = if n == 1 {
+            raw[0].1
+        } else if i == 0 {
+            0.75 * raw[0].1 + 0.25 * raw[1].1
+        } else if i + 1 == n {
+            0.25 * raw[n - 2].1 + 0.75 * raw[n - 1].1
+        } else {
+            0.20 * raw[i - 1].1 + 0.60 * raw[i].1 + 0.20 * raw[i + 1].1
+        };
+        pts.push((raw[i].0, y.clamp(0.0, 1.0)));
+    }
+    if let Some(&(_, y)) = pts.first() {
+        if pts[0].0 > 0.0 {
+            pts.insert(0, (0.0, y));
+        }
+    }
+    if let Some(&(_, y)) = pts.last() {
+        if pts[pts.len() - 1].0 < 1.0 {
+            pts.push((1.0, y));
+        }
+    }
+    pts
+}
+
+fn render_heatmap(heatmap: &[(f64, f64, f32)], duration: f64, base_h: f32) -> AnyElement {
+    let pts = smooth_heatmap_points(heatmap, duration);
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom(px(base_h + 1.))
+        .h(px(36.))
+        .child(
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, window, _| {
+                    if pts.len() < 2 || f32::from(bounds.size.width) <= 1.0 || f32::from(bounds.size.height) <= 1.0 {
+                        return;
+                    }
+                    let w = f32::from(bounds.size.width);
+                    let h = f32::from(bounds.size.height);
+                    let x0 = f32::from(bounds.origin.x);
+                    let y0 = f32::from(bounds.origin.y);
+                    let bottom = y0 + h;
+                    let screen: Vec<(f32, f32)> = pts
+                        .iter()
+                        .map(|&(nx, ny)| (x0 + w * nx, y0 + h * (1.0 - (0.06 + 0.88 * ny))))
+                        .collect();
+
+                    let mut fill = PathBuilder::fill();
+                    let mut stroke = PathBuilder::stroke(px(1.25));
+                    fill.move_to(point(px(x0), px(bottom)));
+                    fill.line_to(point(px(screen[0].0), px(screen[0].1)));
+                    stroke.move_to(point(px(screen[0].0), px(screen[0].1)));
+
+                    let last = screen.len() - 1;
+                    for i in 0..last {
+                        let p0 = screen[i.saturating_sub(1)];
+                        let p1 = screen[i];
+                        let p2 = screen[i + 1];
+                        let p3 = screen[(i + 2).min(last)];
+
+                        // Clamp Catmull-Rom tangents to each segment's vertical bounds
+                        // so the curve stays smooth without overshooting or dipping below zero.
+                        let min_y = p1.1.min(p2.1);
+                        let max_y = p1.1.max(p2.1);
+                        let c1x = (p1.0 + (p2.0 - p0.0) / 6.0).clamp(p1.0, p2.0);
+                        let c1y = (p1.1 + (p2.1 - p0.1) / 6.0).clamp(min_y, max_y);
+                        let c2x = (p2.0 - (p3.0 - p1.0) / 6.0).clamp(p1.0, p2.0);
+                        let c2y = (p2.1 - (p3.1 - p1.1) / 6.0).clamp(min_y, max_y);
+
+                        let to = point(px(p2.0), px(p2.1));
+                        let c1 = point(px(c1x), px(c1y));
+                        let c2 = point(px(c2x), px(c2y));
+                        fill.cubic_bezier_to(to, c1, c2);
+                        stroke.cubic_bezier_to(to, c1, c2);
+                    }
+                    fill.line_to(point(px(x0 + w), px(bottom)));
+                    fill.close();
+
+                    if let Ok(path) = fill.build() {
+                        window.paint_path(path, hsla(0., 0., 1., 0.22));
+                    }
+                    if let Ok(path) = stroke.build() {
+                        window.paint_path(path, hsla(0., 0., 1., 0.42));
+                    }
+                },
+            )
+            .size_full(),
+        )
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod seekbar_tests {
+    use super::{hovered_sb_categories, smooth_heatmap_points, visible_sb_spans};
+    use crate::api::services::Segment;
+    use std::collections::HashMap;
+
+    #[test]
+    fn sb_spans_sort_shortest_on_top_and_match_hover() {
+        let segs = vec![
+            Segment { category: "sponsor".into(), action: "skip".into(), start: 10.0, end: 50.0, uuid: "1".into() },
+            Segment { category: "poi_highlight".into(), action: "poi".into(), start: 30.0, end: 30.0, uuid: "2".into() },
+            Segment { category: "intro".into(), action: "skip".into(), start: 0.0, end: 5.0, uuid: "3".into() },
+        ];
+        let mut actions = HashMap::new();
+        actions.insert("sponsor".into(), "skip".into());
+        actions.insert("poi_highlight".into(), "show".into());
+        actions.insert("intro".into(), "off".into());
+
+        let spans = visible_sb_spans(&segs, 100.0, true, &actions);
+        assert_eq!(spans.len(), 2);
+        assert_eq!(spans[0].category, "sponsor");
+        assert_eq!(spans[1].category, "poi_highlight");
+
+        let labels = hovered_sb_categories(&spans, 0.301);
+        assert_eq!(labels.len(), 2);
+        assert_eq!(labels[0].1, "Highlight");
+        assert_eq!(labels[1].1, "Sponsor");
+    }
+
+    #[test]
+    fn sb_spans_clip_end_without_shifting_start() {
+        let segs = vec![
+            Segment { category: "outro".into(), action: "skip".into(), start: 90.0, end: 110.0, uuid: "1".into() },
+            Segment { category: "poi_highlight".into(), action: "show".into(), start: 100.0, end: 100.0, uuid: "2".into() },
+        ];
+        let mut actions = HashMap::new();
+        actions.insert("outro".into(), "skip".into());
+        actions.insert("poi_highlight".into(), "show".into());
+
+        let spans = visible_sb_spans(&segs, 100.0, true, &actions);
+        assert_eq!(spans.len(), 2);
+        assert!((spans[0].start - 0.9).abs() < 1e-6);
+        assert!((spans[0].end - 1.0).abs() < 1e-6);
+        assert!((spans[1].start - 0.996).abs() < 1e-6);
+        assert!((spans[1].end - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn sb_spans_sort_by_original_duration_before_min_width() {
+        let segs = vec![
+            Segment { category: "poi_highlight".into(), action: "show".into(), start: 30.0, end: 30.0, uuid: "1".into() },
+            Segment { category: "sponsor".into(), action: "skip".into(), start: 31.0, end: 33.0, uuid: "2".into() },
+        ];
+        let mut actions = HashMap::new();
+        actions.insert("poi_highlight".into(), "show".into());
+        actions.insert("sponsor".into(), "skip".into());
+
+        let spans = visible_sb_spans(&segs, 3600.0, true, &actions);
+        assert_eq!(spans.len(), 2);
+        assert_eq!(spans[0].category, "sponsor");
+        assert_eq!(spans[1].category, "poi_highlight");
+
+        let labels = hovered_sb_categories(&spans, 32.0 / 3600.0);
+        assert_eq!(labels[0].1, "Highlight");
+        assert_eq!(labels[1].1, "Sponsor");
+    }
+
+    #[test]
+    fn heatmap_points_span_full_width_and_stay_normalized() {
+        let pts = smooth_heatmap_points(&[(0.0, 20.0, 0.0), (20.0, 20.0, 1.0), (40.0, 20.0, 0.2)], 60.0);
+        assert_eq!(pts.first().unwrap().0, 0.0);
+        assert_eq!(pts.last().unwrap().0, 1.0);
+        assert!(pts.iter().all(|&(x, y)| (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y)));
     }
 }
