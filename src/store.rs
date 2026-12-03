@@ -5,7 +5,7 @@ use anyhow::Result;
 use parking_lot::{Mutex, RwLock};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -956,6 +956,22 @@ pub fn progress_map() -> HashMap<String, (f64, f64)> {
         .collect()
 }
 
+/// A video counts as watched once 90% of its length has played. A video with
+/// no known length (a live stream, or metadata that never arrived) never does.
+pub fn is_watched(progress: f64, duration: f64) -> bool {
+    duration.is_finite() && duration > 0.0 && progress.is_finite() && progress >= duration * 0.9
+}
+
+/// IDs of watched videos, for "Remove watched" in the queue. Reading the
+/// history table can take a moment, so callers do this off the UI thread.
+pub fn watched_ids() -> HashSet<String> {
+    let conn = db().lock();
+    let mut st = conn
+        .prepare("SELECT video_id FROM history WHERE duration > 0 AND progress >= duration * 0.9")
+        .unwrap();
+    st.query_map([], |r| r.get::<_, String>(0)).unwrap().filter_map(Result::ok).collect()
+}
+
 pub fn playback_position(video_id: &str) -> Option<(f64, f64)> {
     db().lock().query_row(
         "SELECT progress, duration FROM history WHERE video_id=?1",
@@ -1713,6 +1729,26 @@ mod settings_tests {
         assert!(names.iter().any(|n| n.contains("damaged")), "the damaged file is kept: {names:?}");
         drop(c);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod watched_tests {
+    use super::is_watched;
+
+    #[test]
+    fn ninety_percent_of_the_length_counts_as_watched() {
+        assert!(!is_watched(0.0, 600.0));
+        assert!(!is_watched(539.9, 600.0));
+        assert!(is_watched(540.0, 600.0));
+        assert!(is_watched(600.0, 600.0));
+    }
+
+    #[test]
+    fn an_unknown_length_never_counts_as_watched() {
+        assert!(!is_watched(120.0, 0.0));
+        assert!(!is_watched(120.0, f64::NAN));
+        assert!(!is_watched(f64::NAN, 600.0));
     }
 }
 

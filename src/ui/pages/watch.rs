@@ -1649,13 +1649,20 @@ impl WatchPage {
                                     icon_button("q-rm-watched", "list-x", cx)
                                         .tooltip(|window, cx| Tooltip::new(translate("Remove watched")).build(window, cx))
                                         .on_click(move |_, _, cx| {
-                                            let watched: HashSet<String> = store::progress_map().into_keys().collect();
-                                            let n = plc4.update(cx, |p, cx| p.remove_watched(&watched, cx));
-                                            if n == 0 {
-                                                toast(cx, translate("No watched videos in the queue"));
-                                            } else {
-                                                toast(cx, tf!("Removed {0} watched videos", n));
-                                            }
+                                            // the history table can be large: read it off the UI thread
+                                            let plc = plc4.clone();
+                                            cx.spawn(async move |cx| {
+                                                let watched = crate::ui::blocking(move || store::watched_ids()).await;
+                                                let _ = cx.update(|cx| {
+                                                    let n = plc.update(cx, |p, cx| p.remove_watched(&watched, cx));
+                                                    if n == 0 {
+                                                        toast(cx, translate("No watched videos in the queue"));
+                                                    } else {
+                                                        toast(cx, tf!("Removed {0} watched videos", n));
+                                                    }
+                                                });
+                                            })
+                                            .detach();
                                         }),
                                 )
                                 .child(icon_button("q-clear", "x", cx).on_click(move |_, _, cx| {

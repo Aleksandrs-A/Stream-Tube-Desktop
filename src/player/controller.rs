@@ -884,8 +884,8 @@ impl Player {
         cx.notify();
     }
 
-    /// Drops watched videos from the queue, keeping the one that is playing.
-    /// Returns how many were removed.
+    /// Drops watched videos (90% played, see `store::is_watched`) from the
+    /// queue, keeping the one that is playing. Returns how many were removed.
     pub fn remove_watched(&mut self, watched: &HashSet<String>, cx: &mut Context<Self>) -> usize {
         let before = self.queue.len();
         self.queue_pos = retain_unwatched(&mut self.queue, self.queue_pos, watched);
