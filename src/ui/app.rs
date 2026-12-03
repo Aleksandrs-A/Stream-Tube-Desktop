@@ -4055,7 +4055,26 @@ impl Render for AppView {
                         Animation::new(std::time::Duration::from_millis(160)).with_easing(ease_out_quint()),
                         |d, t| d.opacity(0.35 + 0.65 * t),
                     ),
-            );
+            )
+            // youtube.com's thin bar across the top while a page opens: it runs to the
+            // end and fades, once for each page shown (back and forward too)
+            .child({
+                let accent = pal(cx).accent;
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .h(px(3.))
+                    .bg(accent)
+                    .with_animation(
+                        SharedString::from(format!("page-bar-{}", self.page.entity_id())),
+                        Animation::new(std::time::Duration::from_millis(650)),
+                        |d, t| {
+                            let grow = ease_out_quint()((t / 0.7).min(1.0));
+                            d.w(relative(grow)).opacity(if t < 0.7 { 1.0 } else { 1.0 - (t - 0.7) / 0.3 })
+                        },
+                    )
+            });
         if fullscreen {
             root = root.child(page_area.size_full());
         } else {
