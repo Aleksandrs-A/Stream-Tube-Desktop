@@ -176,6 +176,18 @@ impl ShortsPage {
         s
     }
 
+    /// Shown again after another tab played its video in the shared player: play this
+    /// page's Short again instead of showing that video in the Shorts frame (#417).
+    pub fn resume(&mut self, cx: &mut Context<Self>) {
+        if self.initial_play {
+            return;
+        }
+        let Some(short) = self.list.get(self.idx) else { return };
+        if self.player.read(cx).video.as_ref().map(|v| v.id.as_str()) != Some(short.id.as_str()) {
+            self.play_current(cx);
+        }
+    }
+
     fn play_current(&mut self, cx: &mut Context<Self>) {
         self.initial_play = false;
         let Some(mut v) = self.list.get(self.idx).cloned() else { return };

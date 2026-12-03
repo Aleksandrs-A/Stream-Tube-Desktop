@@ -1830,6 +1830,11 @@ impl AppView {
             Some(p) if !stale => p,
             _ => build_page(&self.route.clone(), window, cx),
         };
+        if matches!(self.route, Route::Shorts(_)) {
+            if let Ok(page) = self.page.clone().downcast::<shorts::ShortsPage>() {
+                page.update(cx, |page, cx| page.resume(cx));
+            }
+        }
         crate::ui::slot::clear_slot(cx);
         if cx.global::<UiState>().fullscreen && !matches!(self.route, Route::Watch { .. } | Route::Shorts(_)) {
             exit_fullscreen(window, cx);
