@@ -1646,12 +1646,13 @@ impl WatchPage {
             (id, title, channel, r.queue.clone(), r.queue_pos)
         };
         let width = ui.content_width.max(px(320.));
-        // the page area: the window minus the top bar and the music bar
-        let height = (ui.viewport.height - px(56. + music::BAR_HEIGHT)).max(px(240.));
+        // the page area: the window minus the top bar, tab bar (when shown) and music bar
+        let top_chrome = 56. + if ui.tab_bar_open { crate::ui::app::TAB_BAR_HEIGHT } else { 0. };
+        let height = (ui.viewport.height - px(top_chrome + music::BAR_HEIGHT)).max(px(240.));
         let two_col = width > px(900.);
         let side_w = if two_col { px(440.) } else { width };
         let art_w = if two_col { width - side_w - px(48.) } else { width };
-        let art_h = height - px(48. + 56. + 72.);
+        let art_h = (height - px(48. + 56. + 72.)).max(px(64.));
 
         let segment = |label: &'static str, video: bool| {
             let active = m.video == video;
@@ -1677,10 +1678,19 @@ impl WatchPage {
             .child(pill("music-leave", Some("x"), "Leave music mode", cx).on_click(|_, _, cx| music::set(false, cx)));
         let art = if m.video {
             let w = art_w.min(art_h * (16. / 9.));
-            div().w(w).h(w * (9. / 16.)).rounded_xl().overflow_hidden().bg(black()).child(crate::ui::slot::player_slot(cx))
+            div().w(w).h(w * (9. / 16.)).rounded_xl().overflow_hidden().bg(black()).child(crate::ui::slot::player_slot(cx)).into_any_element()
         } else {
             let size = art_w.min(art_h).min(px(720.));
-            div().size(size).rounded_xl().overflow_hidden().bg(p.surface).shadow_2xl().child(music::cover(&id, px(12.)))
+            div()
+                .id("music-cover")
+                .size(size)
+                .rounded_xl()
+                .overflow_hidden()
+                .bg(p.surface)
+                .shadow_2xl()
+                .on_scroll(|ev, _, cx| music::scroll_volume(ev, cx))
+                .child(music::cover(&id, px(12.)))
+                .into_any_element()
         };
         let left = div()
             .flex()

@@ -79,8 +79,84 @@ pub fn offer(cx: &mut App) {
     toast_with_actions(
         cx,
         translate("Listening to music? Music mode shows the cover art and keeps the player at the bottom."),
-        vec![(translate("Music mode").into(), Arc::new(|_: &mut Window, cx: &mut App| set(true, cx)) as Arc<dyn Fn(&mut Window, &mut App)>)],
+        vec![(
+            translate("Music mode").into(),
+            Arc::new(|window: &mut Window, cx: &mut App| {
+                crate::ui::app::exit_fullscreen(window, cx);
+                set(true, cx);
+            }) as Arc<dyn Fn(&mut Window, &mut App)>,
+        )],
     );
+}
+
+thread_local! {
+    static WHEEL_ACC: Cell<f32> = const { Cell::new(0.0) };
+}
+
+fn wheel_step(delta: ScrollDelta, acc: &mut f32) -> Option<f64> {
+    const STEP: f64 = 5.0;
+    const PIXEL_THRESHOLD: f32 = 12.0;
+    match delta {
+        ScrollDelta::Lines(pt) => {
+            *acc = 0.0;
+            if pt.y > 0.0 {
+                Some(STEP)
+            } else if pt.y < 0.0 {
+                Some(-STEP)
+            } else {
+                None
+            }
+        }
+        ScrollDelta::Pixels(pt) => {
+            let y: f32 = pt.y.into();
+            if y == 0.0 {
+                return None;
+            }
+            if (*acc > 0.0 && y < 0.0) || (*acc < 0.0 && y > 0.0) {
+                *acc = 0.0;
+            }
+            *acc += y;
+            if acc.abs() >= PIXEL_THRESHOLD {
+                let dir = if *acc > 0.0 { STEP } else { -STEP };
+                *acc = 0.0;
+                Some(dir)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+pub fn scroll_volume(ev: &ScrollEvent, cx: &mut App) {
+    let delta = WHEEL_ACC.with(|cell| {
+        let mut acc = cell.get();
+        let step = wheel_step(ev.delta, &mut acc);
+        cell.set(acc);
+        step
+    });
+    let Some(delta) = delta else {
+        let vertical = match ev.delta {
+            ScrollDelta::Lines(pt) => pt.y != 0.0,
+            ScrollDelta::Pixels(pt) => f32::from(pt.y) != 0.0,
+        };
+        if vertical {
+            cx.stop_propagation();
+        }
+        return;
+    };
+    cx.stop_propagation();
+    player(cx).update(cx, |p, cx| {
+        if p.muted && delta < 0.0 {
+            return;
+        }
+        let next = if delta > 0.0 {
+            (p.volume + delta).min(p.volume.max(100.0))
+        } else {
+            (p.volume + delta).max(0.0)
+        };
+        p.set_volume(next);
+        cx.notify();
+    });
 }
 
 fn clock(secs: f64) -> String {
@@ -108,6 +184,7 @@ struct Shown {
     paused: bool,
     looping: bool,
     muted: bool,
+    volume: u16,
     can_next: bool,
 }
 
@@ -121,6 +198,7 @@ impl Shown {
             paused: p.paused,
             looping: p.loop_video,
             muted: p.muted,
+            volume: p.volume.round().clamp(0.0, 150.0) as u16,
             can_next: p.queue_pos.is_some_and(|i| i + 1 < p.queue.len()) || p.autoplay_next.is_some(),
         }
     }
@@ -132,6 +210,9 @@ pub struct MusicBar {
     shown: Option<Shown>,
     /// Where the progress strip is, to turn a click into a position.
     track: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// Where the volume slider is, to turn clicks and drags into a level.
+    vol_track: Rc<Cell<Option<Bounds<Pixels>>>>,
+    drag_vol: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -141,9 +222,31 @@ impl MusicBar {
             cx.observe_global::<PlayerHandle>(|this, cx| this.follow(cx)),
             cx.observe_global::<MusicMode>(|this, cx| this.changed(cx)),
         ];
-        let mut bar = Self { observing: None, shown: None, track: Rc::default(), _subs: subs };
+        let mut bar = Self {
+            observing: None,
+            shown: None,
+            track: Rc::default(),
+            vol_track: Rc::default(),
+            drag_vol: false,
+            _subs: subs,
+        };
         bar.follow(cx);
         bar
+    }
+
+    fn set_volume_at(&mut self, x: Pixels, cx: &mut Context<Self>) {
+        let Some(b) = self.vol_track.get() else { return };
+        let f = (f32::from(x - b.origin.x) / f32::from(b.size.width).max(1.0)).clamp(0.0, 1.0);
+        player(cx).update(cx, |p, cx| {
+            p.set_volume_live(f as f64 * 100.0);
+            cx.notify();
+        });
+    }
+
+    fn finish_vol_drag(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.drag_vol) {
+            player(cx).read(cx).save_volume();
+        }
     }
 
     fn follow(&mut self, cx: &mut Context<Self>) {
@@ -284,6 +387,43 @@ impl Render for MusicBar {
             .child(info)
             .child(div().flex().flex_none().child(rate("music-like", "thumbs-up", 1)).child(rate("music-dislike", "thumbs-down", -1)));
 
+        let vol_icon = if shown.muted || shown.volume == 0 {
+            "volume-x"
+        } else if shown.volume < 50 {
+            "volume-1"
+        } else {
+            "volume-2"
+        };
+        let vol_frac = if shown.muted { 0.0 } else { (shown.volume as f32 / 100.0).min(1.0) };
+        let vol_track = self.vol_track.clone();
+        let vol_track_bg = if p.dark { hsla(0., 0., 1., 0.25) } else { hsla(0., 0., 0., 0.18) };
+        let vol_slider = div()
+            .id("music-vol")
+            .relative()
+            .w(px(76.))
+            .py_2()
+            .mx_1()
+            .cursor_pointer()
+            .child(canvas(move |b, _, _| vol_track.set(Some(b)), |_, _, _, _| {}).absolute().size_full())
+            .child(
+                div()
+                    .relative()
+                    .w_full()
+                    .h(px(4.))
+                    .rounded_full()
+                    .bg(vol_track_bg)
+                    .child(div().h_full().rounded_full().w(relative(vol_frac)).bg(p.text))
+                    .child(div().absolute().top(px(-4.)).left(relative(vol_frac)).ml(px(-6.)).size(px(12.)).rounded_full().bg(p.text)),
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.drag_vol = true;
+                    this.set_volume_at(ev.position.x, cx);
+                }),
+            );
+
         let extras = div()
             .flex()
             .items_center()
@@ -303,12 +443,13 @@ impl Render for MusicBar {
                     }
                 })
             }))
-            .child(button("music-mute", if shown.muted { "volume-x" } else { "volume-2" }, px(18.), p.text2, cx).on_click(|_, _, cx| {
+            .child(button("music-mute", vol_icon, px(18.), p.text2, cx).on_click(|_, _, cx| {
                 player(cx).update(cx, |p, cx| {
                     p.toggle_mute();
                     cx.notify();
                 })
             }))
+            .child(vol_slider)
             // opens "Now playing", or goes back from it
             .child(button("music-expand", if on_watch { "chevron-down" } else { "chevron-up" }, px(20.), p.text, cx).on_click(move |_, window, cx| {
                 if on_watch {
@@ -333,10 +474,50 @@ impl Render for MusicBar {
             .bg(p.surface)
             .border_t_1()
             .border_color(p.border)
+            .on_scroll(|ev, _, cx| scroll_volume(ev, cx))
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                if !this.drag_vol {
+                    return;
+                }
+                if ev.pressed_button != Some(MouseButton::Left) {
+                    this.finish_vol_drag(cx);
+                } else {
+                    this.set_volume_at(ev.position.x, cx);
+                }
+            }))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| this.finish_vol_drag(cx)))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, cx| this.finish_vol_drag(cx)))
             .child(progress)
             .child(transport)
             .child(now_playing)
             .child(extras)
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod wheel_tests {
+    use super::wheel_step;
+    use gpui_kit::{ScrollDelta, point, px};
+
+    #[test]
+    fn line_scroll_steps_once_per_notch() {
+        let mut acc = 5.0;
+        assert_eq!(wheel_step(ScrollDelta::Lines(point(0.0, 3.0)), &mut acc), Some(5.0));
+        assert_eq!(acc, 0.0);
+        assert_eq!(wheel_step(ScrollDelta::Lines(point(0.0, -1.0)), &mut acc), Some(-5.0));
+        assert_eq!(wheel_step(ScrollDelta::Lines(point(2.0, 0.0)), &mut acc), None);
+    }
+
+    #[test]
+    fn pixel_scroll_accumulates_and_resets_on_direction_flip() {
+        let mut acc = 0.0;
+        assert_eq!(wheel_step(ScrollDelta::Pixels(point(px(0.), px(5.))), &mut acc), None);
+        assert_eq!(wheel_step(ScrollDelta::Pixels(point(px(0.), px(5.))), &mut acc), None);
+        assert_eq!(wheel_step(ScrollDelta::Pixels(point(px(0.), px(5.))), &mut acc), Some(5.0));
+        assert_eq!(acc, 0.0);
+        assert_eq!(wheel_step(ScrollDelta::Pixels(point(px(0.), px(8.))), &mut acc), None);
+        assert_eq!(wheel_step(ScrollDelta::Pixels(point(px(0.), px(-6.))), &mut acc), None);
+        assert_eq!(wheel_step(ScrollDelta::Pixels(point(px(0.), px(-6.))), &mut acc), Some(-5.0));
     }
 }
