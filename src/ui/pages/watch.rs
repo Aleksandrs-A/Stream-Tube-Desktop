@@ -494,12 +494,7 @@ impl WatchPage {
                                 cx.notify();
                             }
                         });
-                        let next = w
-                            .related
-                            .iter()
-                            .filter_map(|i| i.as_video())
-                            .find(|v| !v.is_short && !v.is_live && !store::is_filtered(v, &s))
-                            .cloned();
+                        let next = autoplay_candidate(&w.related, &s);
                         if let Some(n) = next.as_ref().filter(|_| s.autoplay_next && pl == player(cx)) {
                             // warm up the autoplay candidate so the next video starts instantly
                             let id = n.id.clone();
@@ -541,6 +536,12 @@ impl WatchPage {
     fn on_ended(&mut self, cx: &mut Context<Self>) {
         let playing = self.player.read(cx);
         if self.player != player(cx) || playing.video.as_ref().is_none_or(|video| video.id != self.id) {
+            return;
+        }
+        // another page is open and the video plays in the mini player: the app plays
+        // the next one there (`AppView::autoplay_in_mini_player`) instead of this page
+        // taking the user away from where they are
+        if !crate::ui::app::showing_watch_page(&self.id, cx) {
             return;
         }
         let s = store::settings_snapshot();
@@ -1144,7 +1145,7 @@ impl WatchPage {
                     .flex_1()
                     .min_w_0()
                     .gap_1()
-                    .when(c.is_pinned, |d| d.child(div().flex().items_center().gap_1().text_xs().text_color(p.text2).child(icon("pin").size_3()).child(translate("Pinned"))))
+                    .when(c.is_pinned, |d| d.child(div().flex().items_center().gap_1().text_xs().text_color(p.text2).child(icon("pin").size_3().text_color(p.text2)).child(translate("Pinned"))))
                     .child(
                         div()
                             .flex()
@@ -2059,6 +2060,41 @@ pub(crate) fn rating_icon(value: i8, rating: i8, pop: (i8, u64), color: Hsla) ->
             },
         )
         .into_any_element()
+}
+
+/// The video autoplay goes on to: the first of "Up next" that isn't a Short, a
+/// live stream or filtered out.
+pub(crate) fn autoplay_candidate(related: &[Item], s: &store::Settings) -> Option<VideoItem> {
+    related
+        .iter()
+        .filter_map(|i| i.as_video())
+        .find(|v| !v.is_short && !v.is_live && !store::is_filtered(v, s))
+        .cloned()
+}
+
+/// Autoplay in the mini player, like youtube.com: the next video starts there and
+/// the open page stays. Its own "Up next" is fetched in the background, so the
+/// one after it follows too.
+pub(crate) fn play_in_mini_player(playback: Entity<Player>, video: VideoItem, cx: &mut App) {
+    store::history_add(&video);
+    playback.update(cx, |p, cx| {
+        p.reset_queue();
+        p.play(video.clone(), None, cx);
+    });
+    let id = video.id.clone();
+    cx.spawn(async move |cx| {
+        let Ok(w) = blocking(move || innertube::watch_page(&id, None)).await else { return };
+        let _ = cx.update(|cx| {
+            let next = autoplay_candidate(&w.related, &store::settings_snapshot());
+            playback.update(cx, |p, cx| {
+                if p.video.as_ref().is_some_and(|v| v.id == w.id) {
+                    p.autoplay_next = next;
+                    cx.notify();
+                }
+            });
+        });
+    })
+    .detach();
 }
 
 /// A like or dislike count, exact below a million (with separators) so that

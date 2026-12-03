@@ -203,6 +203,14 @@ pub fn navigate(route: Route, window: &mut Window, cx: &mut App) {
 }
 
 /// Opens a page in a new tab, in the background unless `switch` is set.
+/// Whether the watch page for `video_id` is the page on screen (not one kept in
+/// the back history while the video plays in the mini player).
+pub(crate) fn showing_watch_page(video_id: &str, cx: &App) -> bool {
+    cx.try_global::<AppHandle>()
+        .and_then(|h| h.0.upgrade())
+        .is_some_and(|app| matches!(&app.read(cx).route, Route::Watch { id, .. } if id == video_id))
+}
+
 /// Video and channel titles seen this session, by id, for tab labels.
 static KNOWN_TITLES: std::sync::LazyLock<parking_lot::Mutex<std::collections::HashMap<String, String>>> =
     std::sync::LazyLock::new(Default::default);
@@ -219,6 +227,21 @@ pub(crate) fn remember_title(id: &str, title: &str) {
 
 fn known_title(id: &str) -> Option<String> {
     KNOWN_TITLES.lock().get(id).cloned()
+}
+
+/// Starts moving the mini player from a press on its video, once the pointer has
+/// moved (the window-wide drag layer follows the pointer from there). Before, only
+/// the title strip under the video could be dragged.
+pub(crate) fn begin_mini_drag(start: Point<Pixels>, cx: &mut App) {
+    if let Some(app) = cx.try_global::<AppHandle>().and_then(|h| h.0.upgrade()) {
+        app.update(cx, |a, cx| {
+            if a.mini_drag.is_none() {
+                let (right, bottom, w) = a.mini_geom;
+                a.mini_drag = Some(MiniDrag { resize: false, start, right, bottom, w, moved: true, from_video: true });
+                cx.notify();
+            }
+        });
+    }
 }
 
 pub fn open_in_new_tab(route: Route, switch: bool, window: &mut Window, cx: &mut App) {
@@ -879,11 +902,44 @@ pub struct AppView {
 
 impl AppView {
     fn mini_video(player: &Player) -> Option<&VideoItem> {
-        player.video.as_ref().filter(|_| !player.eof)
+        // a finished video leaves the mini player, unless autoplay is about to play
+        // the next one in it
+        let continues = player.autoplay_next.is_some() && store::settings_snapshot().autoplay_next;
+        player.video.as_ref().filter(|_| !player.eof || continues)
+    }
+
+    /// When a video ends while another page is open, the next one plays in the mini
+    /// player, like youtube.com; the watch page handles it while it's on screen.
+    fn autoplay_in_mini_player(&mut self, playback: Entity<Player>, cx: &mut Context<Self>) {
+        if matches!(self.route, Route::Watch { .. } | Route::Shorts(_)) || player(cx) != playback {
+            return;
+        }
+        if !store::settings_snapshot().autoplay_next {
+            return;
+        }
+        let p = playback.read(cx);
+        let (Some(next), Some(finished)) = (p.autoplay_next.clone(), p.video.as_ref().map(|v| v.id.clone())) else { return };
+        toast(cx, tf!("Up next: {0}", next.title));
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(1500)).await;
+            let _ = this.update(cx, |this, cx| {
+                let p = playback.read(cx);
+                let still_ended = player(cx) == playback && p.eof && p.video.as_ref().is_some_and(|v| v.id == finished);
+                if still_ended && !matches!(this.route, Route::Watch { .. } | Route::Shorts(_)) {
+                    crate::ui::pages::watch::play_in_mini_player(playback.clone(), next, cx);
+                }
+            });
+        })
+        .detach();
     }
 
     fn observe_current_player(player: &Entity<Player>, cx: &mut Context<Self>) -> Subscription {
-        cx.observe(player, |this: &mut Self, player, cx| {
+        let ended = cx.subscribe(player, |this: &mut Self, player, event: &crate::player::controller::PlayerEvent, cx| {
+            if matches!(event, crate::player::controller::PlayerEvent::Ended) {
+                this.autoplay_in_mini_player(player, cx);
+            }
+        });
+        let observed = cx.observe(player, |this: &mut Self, player, cx| {
             let has_mini_video = Self::mini_video(player.read(cx)).is_some();
             if has_mini_video != this.had_mini_video {
                 this.had_mini_video = has_mini_video;
@@ -894,7 +950,8 @@ impl AppView {
                     cx.notify();
                 }
             }
-        })
+        });
+        Subscription::join(observed, ended)
     }
 
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -3335,7 +3392,7 @@ impl AppView {
             cx.listener(move |this: &mut Self, ev: &MouseDownEvent, _, cx| {
                 cx.stop_propagation();
                 let (right, bottom, w) = this.mini_geom;
-                this.mini_drag = Some(MiniDrag { resize, start: ev.position, right, bottom, w, moved: false });
+                this.mini_drag = Some(MiniDrag { resize, start: ev.position, right, bottom, w, moved: false, from_video: false });
                 cx.notify();
             })
         };
@@ -3434,7 +3491,9 @@ impl AppView {
 
     fn end_mini_drag(&mut self, cx: &mut Context<Self>) {
         if let Some(d) = self.mini_drag.take() {
-            self.mini_dragged = d.moved;
+            // the title strip's click after a drag from it isn't a click; a drag from
+            // the video ends on the overlay, so no click follows it there
+            self.mini_dragged = d.moved && !d.from_video;
             let (r, b, w) = self.mini_geom;
             store::kv_set("mini_geom", &format!("{r:.0},{b:.0},{w:.0}"));
         }
@@ -4377,6 +4436,8 @@ struct MiniDrag {
     bottom: f32,
     w: f32,
     moved: bool,
+    /// started by dragging the video (`begin_mini_drag`), not the title strip
+    from_video: bool,
 }
 
 const MINI_MIN_W: f32 = 260.0;
