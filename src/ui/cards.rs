@@ -794,9 +794,51 @@ pub fn sync_subscription(channel_id: String, on: bool, cx: &mut App) {
     .detach();
 }
 
+/// The channel subscribed to last and when, so its bell rings once (youtube.com).
+static JUST_SUBSCRIBED: Mutex<Option<(String, u64, std::time::Instant)>> = Mutex::new(None);
+
+/// The bell animation's serial while the channel was subscribed to a moment ago.
+fn bell_ring(channel_id: &str) -> Option<u64> {
+    JUST_SUBSCRIBED
+        .lock()
+        .as_ref()
+        .filter(|(id, _, at)| id == channel_id && at.elapsed() < std::time::Duration::from_millis(1500))
+        .map(|(_, serial, _)| *serial)
+}
+
+fn set_subscribed(c: &ChannelItem, on: bool, cx: &mut App) {
+    if on {
+        store::subscribe(&c.id, &c.name, c.avatar.as_deref());
+        let mut last = JUST_SUBSCRIBED.lock();
+        let serial = last.as_ref().map_or(0, |(_, serial, _)| serial + 1);
+        *last = Some((c.id.clone(), serial, std::time::Instant::now()));
+        drop(last);
+        toast(cx, tf!("Subscribed to {0}", c.name));
+    } else {
+        store::unsubscribe(&c.id);
+        toast(cx, tf!("Unsubscribed from {0}", c.name));
+    }
+    sync_subscription(c.id.clone(), on, cx);
+    cx.refresh_windows();
+}
+
+/// youtube.com's Subscribe button: black "Subscribe", grey "Subscribed" with a
+/// bell (it rings once on subscribing) and a menu to unsubscribe from, so one
+/// stray click doesn't drop the channel.
 pub fn subscribe_button(id: SharedString, c: &ChannelItem, subscribed: bool, cx: &App) -> AnyElement {
     let p = pal(cx);
     let c = c.clone();
+    let bell = icon("bell").size_4();
+    let bell = match bell_ring(&c.id).filter(|_| subscribed) {
+        Some(serial) => bell
+            .with_animation(("bell-ring", serial), Animation::new(std::time::Duration::from_millis(900)), |bell, t| {
+                // a swing that dies down
+                let swing = (t * std::f32::consts::TAU * 3.0).sin() * (1.0 - t) * 0.45;
+                bell.with_transformation(Transformation::rotate(radians(swing)))
+            })
+            .into_any_element(),
+        None => bell.into_any_element(),
+    };
     div()
         .id(id)
         .flex()
@@ -809,21 +851,37 @@ pub fn subscribe_button(id: SharedString, c: &ChannelItem, subscribed: bool, cx:
         .cursor_pointer()
         .text_sm()
         .font_weight(FontWeight::MEDIUM)
-        .when(subscribed, |d| d.bg(p.chip).text_color(p.text).hover(move |s| s.bg(p.hover)).child(icon("bell").size_4()).child(t("Subscribed")))
-        .when(!subscribed, |d| d.bg(p.chip_active_bg).text_color(p.chip_active_fg).child(t("Subscribe")))
+        .when(subscribed, move |d| {
+            d.bg(p.chip)
+                .text_color(p.text)
+                .pr_3()
+                .hover(move |s| s.bg(p.hover))
+                .active(move |s| s.bg(p.pressed()))
+                .child(bell)
+                .child(t("Subscribed"))
+                .child(icon("chevron-down").size_4().text_color(p.text))
+        })
+        .when(!subscribed, |d| {
+            d.bg(p.chip_active_bg)
+                .text_color(p.chip_active_fg)
+                .hover(|s| s.opacity(0.85))
+                .active(|s| s.opacity(0.7))
+                .child(t("Subscribe"))
+        })
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(move |_, _, cx| {
+        .on_click(move |ev, window, cx| {
             cx.stop_propagation();
-            let on = !store::is_subscribed(&c.id);
-            if on {
-                store::subscribe(&c.id, &c.name, c.avatar.as_deref());
-                toast(cx, tf!("Subscribed to {0}", c.name));
+            if store::is_subscribed(&c.id) {
+                let c = c.clone();
+                open_menu(
+                    ev.position(),
+                    vec![MenuItem::new("user-minus", t("Unsubscribe"), move |_, cx| set_subscribed(&c, false, cx))],
+                    window,
+                    cx,
+                );
             } else {
-                store::unsubscribe(&c.id);
-                toast(cx, tf!("Unsubscribed from {0}", c.name));
+                set_subscribed(&c, true, cx);
             }
-            sync_subscription(c.id.clone(), on, cx);
-            cx.refresh_windows();
         })
         .into_any_element()
 }

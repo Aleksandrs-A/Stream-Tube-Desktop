@@ -42,6 +42,12 @@ pub struct Pal {
 impl Global for Pal {}
 
 impl Pal {
+    /// A button while it's held down: a step past `hover`, like youtube.com's
+    /// press feedback.
+    pub fn pressed(&self) -> Hsla {
+        if self.dark { rgb(0x4a4a4a).into() } else { rgb(0xd4d4d4).into() }
+    }
+
     pub fn new(dark: bool, accent: u32) -> Self {
         if dark {
             Self {
@@ -255,6 +261,7 @@ pub fn icon_button(id: impl Into<ElementId>, name: &str, cx: &App) -> Stateful<D
         .cursor_pointer()
         .text_color(p.text)
         .hover(move |s| s.bg(p.hover))
+        .active(move |s| s.bg(p.pressed()))
         .child(icon(name).text_color(p.text))
 }
 
@@ -279,6 +286,7 @@ pub fn pill(id: impl Into<ElementId>, icon_name: Option<&str>, label: impl Into<
         .font_weight(FontWeight::MEDIUM)
         .text_color(p.text)
         .hover(move |s| s.bg(p.hover))
+        .active(move |s| s.bg(p.pressed()))
         .when_some(icon_name.map(str::to_string), |d, n| d.child(icon(&n).size_4().text_color(p.text)))
         .when(!label.is_empty(), |d| d.child(label))
 }
@@ -295,7 +303,7 @@ pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, active: bo
         .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
         .when(active, |d| d.bg(p.chip_active_bg).text_color(p.chip_active_fg))
-        .when(!active, move |d| d.bg(p.chip).text_color(p.text).hover(move |s| s.bg(p.hover)))
+        .when(!active, move |d| d.bg(p.chip).text_color(p.text).hover(move |s| s.bg(p.hover)).active(move |s| s.bg(p.pressed())))
         .child(label.into())
 }
 

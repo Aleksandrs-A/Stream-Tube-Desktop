@@ -923,5 +923,16 @@
   "Quit": "Beenden",
   "Return to player": "Zurück zum Player",
   "Subtitles/closed captions unavailable": "Untertitel nicht verfügbar",
-  "Video hidden. Manage in Settings → Content filters": "Video ausgeblendet. Verwalten unter Einstellungen → Inhaltsfilter"
+  "Video hidden. Manage in Settings → Content filters": "Video ausgeblendet. Verwalten unter Einstellungen → Inhaltsfilter",
+  "Play": "Wiedergeben",
+  "Pause": "Pause",
+  "Next": "Weiter",
+  "Mute": "Stummschalten",
+  "Unmute": "Stummschaltung aufheben",
+  "Theater mode": "Kinomodus",
+  "Default view": "Standardansicht",
+  "Full screen": "Vollbild",
+  "Exit full screen": "Vollbildmodus beenden",
+  "{0} seconds": "{0} Sekunden",
+  "1 second": "1 Sekunde"
 }

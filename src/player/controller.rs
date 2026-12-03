@@ -33,10 +33,19 @@ pub enum PlayerEvent {
     QueueChanged,
 }
 
-#[derive(Clone, Copy)]
+/// What a key (or a click on the video) just did, shown over the video the way
+/// youtube.com does (see `view::feedback_layers`).
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum KeyboardFeedback {
     Volume(f64),
     Seek(f64),
+    /// the playback speed after a change from the keyboard
+    Speed(f64),
+    /// playback started or paused: the round icon in the middle that grows and fades
+    Play,
+    Pause,
+    /// muted (true) or unmuted
+    Mute(bool),
 }
 
 const SEEK_DISK_CACHE_LIMIT: u64 = 128 * 1024 * 1024;
@@ -79,6 +88,8 @@ pub struct Player {
     pub muted: bool,
     pub speed: f64,
     keyboard_feedback: Option<(KeyboardFeedback, Task<()>)>,
+    /// counts feedback shown, so each one starts its animation afresh
+    feedback_serial: u64,
     pub eof: bool,
     pub frame: Option<Arc<RenderImage>>,
     old_frames: Vec<Arc<RenderImage>>,
@@ -234,6 +245,7 @@ impl Player {
             speed: s.default_speed,
             boost: None,
             keyboard_feedback: None,
+            feedback_serial: 0,
             eof: false,
             frame: None,
             old_frames: Vec::new(),
@@ -1743,15 +1755,66 @@ impl Player {
         self.keyboard_feedback.as_ref().map(|(feedback, _)| *feedback)
     }
 
+    pub fn feedback_serial(&self) -> u64 {
+        self.feedback_serial
+    }
+
     pub fn show_keyboard_feedback(&mut self, feedback: KeyboardFeedback, cx: &mut Context<Self>) {
+        // seeking again the same way adds up while the last one still shows
+        // ("10 seconds"), like youtube.com; anything else starts afresh
+        let feedback = match (self.keyboard_feedback(), feedback) {
+            (Some(KeyboardFeedback::Seek(before)), KeyboardFeedback::Seek(by)) if before * by > 0.0 => {
+                KeyboardFeedback::Seek(before + by)
+            }
+            (_, feedback) => {
+                self.feedback_serial += 1;
+                feedback
+            }
+        };
+        let shown = match feedback {
+            // youtube.com's bezel animation lasts half a second
+            KeyboardFeedback::Play | KeyboardFeedback::Pause | KeyboardFeedback::Mute(_) => 600,
+            _ => 900,
+        };
         let hide = cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(std::time::Duration::from_millis(900)).await;
+            cx.background_executor().timer(std::time::Duration::from_millis(shown)).await;
             let _ = this.update(cx, |player, cx| {
                 player.keyboard_feedback = None;
                 cx.notify();
             });
         });
         self.keyboard_feedback = Some((feedback, hide));
+        cx.notify();
+    }
+
+    pub fn clear_keyboard_feedback(&mut self) {
+        self.keyboard_feedback = None;
+    }
+
+    /// Plays or pauses and shows it over the video (a click or a key).
+    pub fn toggle_pause_with_feedback(&mut self, cx: &mut Context<Self>) {
+        self.toggle_pause(cx);
+        let feedback = if self.paused { KeyboardFeedback::Pause } else { KeyboardFeedback::Play };
+        self.show_keyboard_feedback(feedback, cx);
+    }
+
+    /// Mutes or unmutes and shows it over the video.
+    pub fn toggle_mute_with_feedback(&mut self, cx: &mut Context<Self>) {
+        self.toggle_mute();
+        self.show_keyboard_feedback(KeyboardFeedback::Mute(self.muted), cx);
+    }
+
+    /// Steps the speed from the keyboard and shows the new one over the video.
+    pub fn step_speed_with_feedback(&mut self, increase: bool, cx: &mut Context<Self>) {
+        self.step_speed(increase);
+        self.show_keyboard_feedback(KeyboardFeedback::Speed(self.speed), cx);
+    }
+
+    /// Seeks by `by` seconds from the keyboard and shows how far.
+    pub fn seek_by_with_feedback(&mut self, by: f64, cx: &mut Context<Self>) {
+        let before = self.time;
+        self.seek_by(by);
+        self.show_keyboard_feedback(KeyboardFeedback::Seek(self.time - before), cx);
     }
 
     pub fn set_volume(&mut self, v: f64) {

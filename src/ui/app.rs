@@ -2451,7 +2451,7 @@ impl AppView {
             if pl.boost.is_some() {
                 pl.end_boost();
             } else {
-                pl.toggle_pause(cx);
+                pl.toggle_pause_with_feedback(cx);
             }
             cx.notify();
         });
@@ -2617,7 +2617,7 @@ impl AppView {
                     true
                 }
                 ("k", false) => {
-                    pl.toggle_pause(cx);
+                    pl.toggle_pause_with_feedback(cx);
                     true
                 }
                 ("i", true) => {
@@ -2626,17 +2626,15 @@ impl AppView {
                     true
                 }
                 ("j", false) => {
-                    pl.seek_by(-10.0);
+                    pl.seek_by_with_feedback(-10.0, cx);
                     true
                 }
                 ("l", false) => {
-                    pl.seek_by(10.0);
+                    pl.seek_by_with_feedback(10.0, cx);
                     true
                 }
                 ("left" | "right", _) => {
-                    let before = pl.time;
-                    pl.seek_by(if k == "left" { -step } else { step });
-                    pl.show_keyboard_feedback(KeyboardFeedback::Seek(pl.time - before), cx);
+                    pl.seek_by_with_feedback(if k == "left" { -step } else { step }, cx);
                     true
                 }
                 ("up" | "down", _) => {
@@ -2646,7 +2644,7 @@ impl AppView {
                     true
                 }
                 ("m", false) => {
-                    pl.toggle_mute();
+                    pl.toggle_mute_with_feedback(cx);
                     true
                 }
                 ("c", false) => {
@@ -2662,8 +2660,8 @@ impl AppView {
                     true
                 }
                 ("," | "." | "=", true) | ("<" | ">" | "-" | "+", _) => {
-                    pl.step_speed(matches!(playback_key, "." | "=" | ">" | "+"));
-                    crate::ui::toast(cx, tf!("Speed {0}x", format_args!("{:.2}", pl.speed)));
+                    // shown over the video, like youtube.com, not as a toast
+                    pl.step_speed_with_feedback(matches!(playback_key, "." | "=" | ">" | "+"), cx);
                     true
                 }
                 ("home", _) => {

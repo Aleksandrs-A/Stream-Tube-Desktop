@@ -923,5 +923,16 @@
   "Quit": "Çık",
   "Return to player": "Oynatıcıya dön",
   "Subtitles/closed captions unavailable": "Altyazı kullanılamıyor",
-  "Video hidden. Manage in Settings → Content filters": "Video gizlendi. Ayarlar → İçerik filtreleri bölümünden yönetin"
+  "Video hidden. Manage in Settings → Content filters": "Video gizlendi. Ayarlar → İçerik filtreleri bölümünden yönetin",
+  "Play": "Oynat",
+  "Pause": "Duraklat",
+  "Next": "Sonraki",
+  "Mute": "Sesi kapat",
+  "Unmute": "Sesi aç",
+  "Theater mode": "Sinema modu",
+  "Default view": "Varsayılan görünüm",
+  "Full screen": "Tam ekran",
+  "Exit full screen": "Tam ekrandan çık",
+  "{0} seconds": "{0} saniye",
+  "1 second": "1 saniye"
 }

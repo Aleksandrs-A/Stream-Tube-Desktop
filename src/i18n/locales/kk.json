@@ -923,5 +923,16 @@
   "Quit": "Шығу",
   "Return to player": "Ойнатқышқа оралу",
   "Subtitles/closed captions unavailable": "Субтитрлер қолжетімсіз",
-  "Video hidden. Manage in Settings → Content filters": "Бейне жасырылды. Баптаулар → Мазмұн сүзгілері бөлімінде басқарыңыз"
+  "Video hidden. Manage in Settings → Content filters": "Бейне жасырылды. Баптаулар → Мазмұн сүзгілері бөлімінде басқарыңыз",
+  "Play": "Ойнату",
+  "Pause": "Кідірту",
+  "Next": "Келесі",
+  "Mute": "Дыбысын өшіру",
+  "Unmute": "Дыбысын қосу",
+  "Theater mode": "Кинотеатр режимі",
+  "Default view": "Әдепкі көрініс",
+  "Full screen": "Толық экран",
+  "Exit full screen": "Толық экраннан шығу",
+  "{0} seconds": "{0} секунд",
+  "1 second": "1 секунд"
 }

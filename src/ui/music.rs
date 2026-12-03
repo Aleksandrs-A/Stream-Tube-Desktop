@@ -569,7 +569,13 @@ impl Render for MusicBar {
         let rating = crate::store::rating(&id);
         let rate = |button_id: &'static str, name: &'static str, value: i8| {
             let id = id.clone();
-            button(button_id, name, px(20.), if rating == value { p.accent } else { p.text2 }, cx).on_click(cx.listener(move |_, _, _, cx| {
+            // solid when it's the rating, like the watch page and youtube.com
+            let name = match (name, rating == value) {
+                ("thumbs-up", true) => "thumbs-up-fill",
+                ("thumbs-down", true) => "thumbs-down-fill",
+                (name, _) => name,
+            };
+            button(button_id, name, px(20.), if rating == value { p.text } else { p.text2 }, cx).on_click(cx.listener(move |_, _, _, cx| {
                 crate::ui::pages::watch::set_rating(&id, if rating == value { 0 } else { value }, cx);
                 cx.notify();
             }))

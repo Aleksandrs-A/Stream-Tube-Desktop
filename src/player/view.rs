@@ -667,10 +667,13 @@ impl Render for PlayerView {
                     this.last_click = Some(now);
                     if dbl && store::settings_snapshot().double_click_fullscreen {
                         crate::ui::app::toggle_fullscreen(window, cx);
-                        // undo the pause toggle from the first click
-                        this.player.update(cx, |p, cx| p.toggle_pause(cx));
+                        // undo the pause toggle from the first click, and its bezel
+                        this.player.update(cx, |p, cx| {
+                            p.toggle_pause(cx);
+                            p.clear_keyboard_feedback();
+                        });
                     } else {
-                        this.player.update(cx, |p, cx| p.toggle_pause(cx));
+                        this.player.update(cx, |p, cx| p.toggle_pause_with_feedback(cx));
                     }
                     this.poke(cx);
                 })),
@@ -683,35 +686,12 @@ impl Render for PlayerView {
         }
 
         let player = self.player.read(cx);
-        let feedback = match player.keyboard_feedback() {
-            Some(KeyboardFeedback::Volume(volume)) => Some(("volume-2", tf!("{0}%", volume.round()))),
-            Some(KeyboardFeedback::Seek(seconds)) => {
-                let icon = if seconds < 0.0 { "arrow-left" } else { "arrow-right" };
-                let seconds = (seconds * 10.0).round() / 10.0;
-                let label = if seconds == 0.0 { "0".into() } else { format!("{seconds:+}") };
-                Some((icon, tf!("{0} s", label)))
+        if !mini {
+            let big = !self.pip && (ui.fullscreen || ui.windowed);
+            let boost = player.boost.map(|before| (before * 2.0).clamp(2.0, 4.0));
+            for layer in feedback_layers(player.keyboard_feedback(), player.feedback_serial(), boost, big) {
+                root = root.child(layer);
             }
-            None if player.boost.is_some() => Some(("fast-forward", "2x".into())),
-            None => None,
-        };
-        if let Some((feedback_icon, text)) = feedback {
-            root = root.child(
-                div().absolute().top_4().left_0().right_0().flex().justify_center().child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .px_3()
-                        .py_1()
-                        .rounded_full()
-                        .bg(hsla(0., 0., 0., 0.6))
-                        .text_color(white())
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(text)
-                        .child(icon(feedback_icon).size_4().text_color(white())),
-                ),
-            );
         }
 
         // loading / error overlays
@@ -1220,6 +1200,165 @@ fn navigate_to_current(this: &mut PlayerView, window: &mut Window, cx: &mut Cont
     }
 }
 
+/// youtube.com's tooltip on a player button: what it does and its key.
+fn control_tip(label: &'static str, key: &'static str) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    move |window, cx| component::tooltip::Tooltip::new(format!("{} ({key})", translate(label))).build(window, cx)
+}
+
+/// A speed for display: "2x", "1.25x", "0.5x".
+fn speed_text(speed: f64) -> String {
+    format!("{}x", (speed * 100.0).round() / 100.0)
+}
+
+/// youtube.com's feedback over the video: the round "bezel" in the middle that
+/// grows and fades out (play, pause, mute, volume, speed), the box near the top
+/// with the volume or speed, the ripple at the side when seeking, and the "2x"
+/// pill while the video is held. `big` is the fullscreen size.
+fn feedback_layers(feedback: Option<KeyboardFeedback>, serial: u64, boost: Option<f64>, big: bool) -> Vec<AnyElement> {
+    let k = if big { 1.5 } else { 1.0 };
+    let mut layers = Vec::new();
+
+    let bezel = match feedback {
+        Some(KeyboardFeedback::Play) => Some("play-fill"),
+        Some(KeyboardFeedback::Pause) => Some("pause-fill"),
+        Some(KeyboardFeedback::Mute(true)) => Some("volume-x"),
+        Some(KeyboardFeedback::Mute(false)) => Some("volume-2"),
+        Some(KeyboardFeedback::Volume(v)) => Some(if v <= 0.0 { "volume-x" } else if v < 50.0 { "volume-1" } else { "volume-2" }),
+        Some(KeyboardFeedback::Speed(_)) => Some("gauge"),
+        _ => None,
+    };
+    if let Some(name) = bezel {
+        // a 52 px circle that doubles in size while it fades, in half a second
+        let (circle, glyph) = (52.0 * k, 30.0 * k);
+        layers.push(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(div().with_animation(("bezel", serial), Animation::new(Duration::from_millis(500)), move |d, t| {
+                    let grow = 1.0 + t;
+                    d.flex()
+                        .items_center()
+                        .justify_center()
+                        .size(px(circle * grow))
+                        .rounded_full()
+                        .bg(hsla(0., 0., 0., 0.5))
+                        .opacity(1.0 - t)
+                        .child(icon(name).size(px(glyph * grow)).text_color(white()))
+                }))
+                .into_any_element(),
+        );
+    }
+
+    let text = match feedback {
+        Some(KeyboardFeedback::Volume(v)) => Some(tf!("{0}%", v.round())),
+        Some(KeyboardFeedback::Speed(speed)) => Some(speed_text(speed)),
+        _ => None,
+    };
+    if let Some(text) = text {
+        layers.push(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .top(relative(0.1))
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .px(px(20. * k))
+                        .py(px(10. * k))
+                        .rounded(px(4.))
+                        .bg(hsla(0., 0., 0., 0.5))
+                        .text_color(white())
+                        .text_size(px(22. * k))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(text)
+                        // stays, then fades over the last third
+                        .with_animation(("bezel-text", serial), Animation::new(Duration::from_millis(900)), |d, t| d.opacity(((1.0 - t) * 3.0).min(1.0))),
+                )
+                .into_any_element(),
+        );
+    }
+
+    if let Some(KeyboardFeedback::Seek(by)) = feedback.filter(|f| matches!(f, KeyboardFeedback::Seek(by) if by.abs() >= 0.5)) {
+        let forward = by > 0.0;
+        let seconds = by.abs().round();
+        let label = if seconds == 1.0 { translate("1 second").to_string() } else { tf!("{0} seconds", seconds) };
+        // three arrows that light up one after another, in the seek's direction
+        let arrows = div().flex().items_center().gap(px(1.)).children((0..3u64).map(|i| {
+            let step = if forward { i } else { 2 - i } as f32;
+            icon("play-fill")
+                .size(px(14. * k))
+                .text_color(white())
+                .when(!forward, |arrow| arrow.with_transformation(Transformation::rotate(radians(std::f32::consts::PI))))
+                .with_animation(
+                    ("seek-arrow", serial * 3 + i),
+                    Animation::new(Duration::from_millis(750)).repeat(),
+                    move |arrow, t| arrow.opacity(if (t * 3.0 - step).rem_euclid(3.0) < 1.0 { 1.0 } else { 0.35 }),
+                )
+        }));
+        layers.push(
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .w(relative(0.32))
+                .map(|d| if forward { d.right_0().rounded_l_full() } else { d.left_0().rounded_r_full() })
+                .bg(hsla(0., 0., 0., 0.25))
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(6. * k))
+                .child(arrows)
+                .child(div().text_color(white()).text_size(px(13. * k)).font_weight(FontWeight::MEDIUM).child(label))
+                .with_animation(("seek", serial), Animation::new(Duration::from_millis(900)), |d, t| d.opacity(((1.0 - t) * 4.0).min(1.0)))
+                .into_any_element(),
+        );
+    }
+
+    // pressing and holding the video: "2x" with two arrows, at the top
+    if let Some(rate) = boost {
+        let arrows = div().flex().items_center().children((0..2u64).map(|i| {
+            icon("play-fill")
+                .size(px(11. * k))
+                .text_color(white())
+                .with_animation(("boost-arrow", i), Animation::new(Duration::from_millis(900)).repeat(), move |arrow, t| {
+                    arrow.opacity(if (t * 2.0 - i as f32).rem_euclid(2.0) < 1.0 { 1.0 } else { 0.4 })
+                })
+        }));
+        layers.push(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .top(px(12. * k))
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6. * k))
+                        .px(px(14. * k))
+                        .py(px(6. * k))
+                        .rounded_full()
+                        .bg(hsla(0., 0., 0., 0.6))
+                        .text_color(white())
+                        .text_size(px(14. * k))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(speed_text(rate))
+                        .child(arrows),
+                )
+                .into_any_element(),
+        );
+    }
+    layers
+}
+
 impl PlayerView {
     fn render_mini_controls(&self, show: bool, paused: bool, time: f64, duration: f64, radius: Pixels, cx: &mut Context<Self>) -> impl IntoElement {
         let frac = if duration > 0.0 { (time / duration) as f32 } else { 0.0 };
@@ -1587,13 +1726,13 @@ impl PlayerView {
             .min_w_0()
             .items_center()
             .gap_1()
-            .child(ctl_btn("c-play", if paused { "play" } else { "pause" }).on_click({
+            .child(ctl_btn("c-play", if paused { "play-fill" } else { "pause-fill" }).tooltip(control_tip(if paused { "Play" } else { "Pause" }, "k")).on_click({
                 let pp = pp.clone();
                 move |_, _, cx| pp.update(cx, |p, cx| { p.toggle_pause(cx); cx.notify() })
             }))
             .when(has_next, |d| {
                 let playback = self.player.clone();
-                d.child(ctl_btn("c-next", "skip-forward").on_click(move |_, window, cx| {
+                d.child(ctl_btn("c-next", "skip-forward").tooltip(control_tip("Next", "SHIFT+n")).on_click(move |_, window, cx| {
                     if crate::player::controller::player(cx) == playback {
                         crate::ui::app::play_next(window, cx);
                     } else {
@@ -1618,7 +1757,7 @@ impl PlayerView {
                             cx.notify();
                         }
                     }))
-                    .child(ctl_btn("c-mute", vol_icon).on_click({
+                    .child(ctl_btn("c-mute", vol_icon).tooltip(control_tip(if muted { "Unmute" } else { "Mute" }, "m")).on_click({
                         let pp = pp.clone();
                         move |_, _, cx| pp.update(cx, |p, cx| { p.toggle_mute(); cx.notify() })
                     }))
@@ -1776,7 +1915,7 @@ impl PlayerView {
             })
             .when(has_captions, |d| {
                 d.child(
-                    ctl_btn("c-cc", if caption_on { "captions" } else { "captions-off" }).on_click(cx.listener(|this, _, _, cx| {
+                    ctl_btn("c-cc", if caption_on { "captions" } else { "captions-off" }).tooltip(control_tip("Subtitles/CC", "c")).on_click(cx.listener(|this, _, _, cx| {
                         let caption = this.player.read(cx).caption;
                         if caption.is_some() {
                             this.player.update(cx, |p, cx| p.set_caption(None, cx));
@@ -1787,14 +1926,14 @@ impl PlayerView {
                     })),
                 )
             })
-            .child(ctl_btn("c-settings", "settings").on_click(cx.listener(|this, _, _, cx| {
+            .child(ctl_btn("c-settings", "settings").when(self.menu.is_none(), |b| b.tooltip(|window, cx| component::tooltip::Tooltip::new(translate("Settings")).build(window, cx))).on_click(cx.listener(|this, _, _, cx| {
                 // a mouse-down here already closed an open menu (outside click); don't reopen it
                 let just_closed = this.menu_closed_at.elapsed() < std::time::Duration::from_millis(400);
                 this.menu = if this.menu.is_some() || just_closed { None } else { Some(Menu::Main) };
                 cx.notify();
             })))
             .when(!self.pip && !narrow, |d| {
-                d.child(ctl_btn("c-pip", "picture-in-picture").on_click(|_, window, cx| {
+                d.child(ctl_btn("c-pip", "picture-in-picture").tooltip(control_tip("Miniplayer", "i")).on_click(|_, window, cx| {
                     if store::settings_snapshot().pip_always_on_top {
                         crate::ui::app::exit_fullscreen(window, cx);
                         crate::ui::pip::open(cx);
@@ -1804,12 +1943,12 @@ impl PlayerView {
                 }))
             })
             .when(!ui.fullscreen && !self.pip && !narrow, |d| {
-                d.child(ctl_btn("c-theater", "rectangle-horizontal").on_click(|_, _, cx| {
+                d.child(ctl_btn("c-theater", "rectangle-horizontal").tooltip(control_tip(if st.theater_mode { "Default view" } else { "Theater mode" }, "t")).on_click(|_, _, cx| {
                     crate::ui::app::toggle_theater_mode(cx);
                 }))
             })
             .when(!self.pip, |d| {
-                d.child(ctl_btn("c-fs", if ui.fullscreen { "minimize" } else { "maximize" }).on_click(|_, window, cx| {
+                d.child(ctl_btn("c-fs", if ui.fullscreen { "minimize" } else { "maximize" }).tooltip(control_tip(if ui.fullscreen { "Exit full screen" } else { "Full screen" }, "f")).on_click(|_, window, cx| {
                     crate::ui::app::toggle_fullscreen(window, cx);
                 }))
             });
