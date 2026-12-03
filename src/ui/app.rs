@@ -2733,7 +2733,8 @@ impl AppView {
                             .gap_1()
                             .ml_2()
                             .cursor_pointer()
-                            .on_click(cx.listener(|this, _, window, cx| this.go(Route::Home, window, cx)))
+                            .on_click(Self::open_route_click(Route::Home, cx))
+                            .on_aux_click(Self::middle_click_new_tab(Route::Home, cx))
                             .child(crate::ui::logo(px(28.)))
                             .child(crate::ui::wordmark(cx)),
                     ),
@@ -2949,6 +2950,49 @@ impl AppView {
         }
     }
 
+    fn open_route_click(route: Route, cx: &mut Context<Self>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+        cx.listener(move |this, _, window, cx| {
+            if window.modifiers().secondary(cx) {
+                this.new_tab(route.clone(), false, window, cx);
+            } else {
+                this.go(route.clone(), window, cx);
+            }
+        })
+    }
+
+    fn middle_click_new_tab(route: Route, cx: &mut Context<Self>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+        cx.listener(move |this, event: &ClickEvent, window, cx| {
+            if let ClickEvent::Mouse(click) = event {
+                if click.down.button == MouseButton::Middle && click.up.button == MouseButton::Middle {
+                    cx.stop_propagation();
+                    this.new_tab(route.clone(), false, window, cx);
+                }
+            }
+        })
+    }
+
+    fn bind_sidebar_nav(el: Stateful<Div>, route: Route, unsub: Option<(String, String)>, cx: &mut Context<Self>) -> Stateful<Div> {
+        let menu_route = route.clone();
+        el.on_click(Self::open_route_click(route.clone(), cx))
+            .on_aux_click(Self::middle_click_new_tab(route, cx))
+            .on_mouse_down(MouseButton::Right, move |ev: &MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                let r = menu_route.clone();
+                let mut items = vec![MenuItem::new("app-window", t("Open in new tab"), move |window, cx| {
+                    open_in_new_tab(r.clone(), false, window, cx);
+                })];
+                if let Some((cid, name)) = unsub.clone() {
+                    items.push(MenuItem::new("user-minus", t("Unsubscribe"), move |_, cx| {
+                        store::unsubscribe(&cid);
+                        crate::ui::cards::sync_subscription(cid.clone(), false, cx);
+                        toast(cx, tf!("Unsubscribed from {0}", name));
+                        cx.refresh_windows();
+                    }));
+                }
+                open_menu(ev.position, items, window, cx);
+            })
+    }
+
     fn render_sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let p = pal(cx);
         let ui = *cx.global::<UiState>();
@@ -2958,22 +3002,26 @@ impl AppView {
         if !ui.sidebar_open && !is_watch {
             // compact rail
             let rail = |id: &'static str, ic: &'static str, label: &'static str, r: Route, active: bool, cx: &mut Context<Self>| {
-                div()
-                    .id(id)
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap_1p5()
-                    .py_3p5()
-                    .w_full()
-                    .px_1()
-                    .rounded_xl()
-                    .cursor_pointer()
-                    .when(active, |d| d.bg(p.chip))
-                    .hover(move |s| s.bg(p.hover))
-                    .child(icon(ic).size_5().text_color(if active { p.accent } else { p.text }))
-                    .child(div().w_full().truncate().text_center().text_size(px(10.)).text_color(p.text).child(label))
-                    .on_click(cx.listener(move |this, _, window, cx| this.go(r.clone(), window, cx)))
+                Self::bind_sidebar_nav(
+                    div()
+                        .id(id)
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap_1p5()
+                        .py_3p5()
+                        .w_full()
+                        .px_1()
+                        .rounded_xl()
+                        .cursor_pointer()
+                        .when(active, |d| d.bg(p.chip))
+                        .hover(move |s| s.bg(p.hover))
+                        .child(icon(ic).size_5().text_color(if active { p.accent } else { p.text }))
+                        .child(div().w_full().truncate().text_center().text_size(px(10.)).text_color(p.text).child(label)),
+                    r,
+                    None,
+                    cx,
+                )
             };
             return div()
                 .flex()
@@ -3013,8 +3061,7 @@ impl AppView {
             icon(name).size_5().text_color(if active { p.accent } else { p.text }).into_any_element()
         };
         let entry = |id: &'static str, name: &'static str, label: &str, r: Route, active: bool, cx: &mut Context<Self>| {
-            row(id.into(), ic(name, active), t(label).to_string(), active)
-                .on_click(cx.listener(move |this, _, window, cx| this.go(r.clone(), window, cx)))
+            Self::bind_sidebar_nav(row(id.into(), ic(name, active), t(label).to_string(), active), r, None, cx)
         };
         let heading = |title: &str| {
             div()
@@ -3046,11 +3093,12 @@ impl AppView {
             .when(!s.hide_shorts, |d| d.child(entry("s-shorts", "zap", "Shorts", Route::Shorts(None), matches!(route, Route::Shorts(_)), cx)))
             .child(entry("s-subs", "tv", "Subscriptions", Route::Subscriptions, route == Route::Subscriptions, cx))
             .child(sep())
-            .child(
-                heading("You").id("s-you").cursor_pointer().rounded_lg().h(px(38.)).hover(move |s| s.bg(p.hover)).child(icon("chevron-right").size_4().text_color(p.text)).on_click(
-                    cx.listener(|this, _, window, cx| this.go(Route::Library, window, cx)),
-                ),
-            )
+            .child(Self::bind_sidebar_nav(
+                heading("You").id("s-you").cursor_pointer().rounded_lg().h(px(38.)).hover(move |s| s.bg(p.hover)).child(icon("chevron-right").size_4().text_color(p.text)),
+                Route::Library,
+                None,
+                cx,
+            ))
             .child(entry("s-hist", "history", "History", Route::History, route == Route::History, cx))
             .child(entry("s-pl", "list-video", "Playlists", Route::Library, route == Route::Library, cx));
         let SidebarData { playlists, subs, .. } = self.sidebar_data();
@@ -3065,10 +3113,12 @@ impl AppView {
                 _ => Route::LocalPlaylist(pl.id),
             };
             let active = route == target;
-            col = col.child(
-                row(SharedString::from(format!("s-lp-{}", pl.id)), ic(name, active), t(&pl.name).to_string(), active)
-                    .on_click(cx.listener(move |this, _, window, cx| this.go(target.clone(), window, cx))),
-            );
+            col = col.child(Self::bind_sidebar_nav(
+                row(SharedString::from(format!("s-lp-{}", pl.id)), ic(name, active), t(&pl.name).to_string(), active),
+                target,
+                None,
+                cx,
+            ));
         }
         if account {
             let liked = Route::Playlist("LL".into());
@@ -3086,7 +3136,7 @@ impl AppView {
                     .justify_between()
                     .pr_1()
                     .child(heading("Subscriptions"))
-                    .child(
+                    .child(Self::bind_sidebar_nav(
                         div()
                             .id("s-manage")
                             .px_2()
@@ -3096,18 +3146,22 @@ impl AppView {
                             .text_color(p.text2)
                             .cursor_pointer()
                             .hover(move |s| s.bg(p.hover).text_color(p.text))
-                            .child(t("Manage"))
-                            .on_click(cx.listener(|this, _, window, cx| this.go(Route::Channels, window, cx))),
-                    ),
+                            .child(t("Manage")),
+                        Route::Channels,
+                        None,
+                        cx,
+                    )),
             );
             let n = if self.subs_expanded { subs.len() } else { subs.len().min(SHOWN) };
             for sub in subs.iter().take(n) {
                 let cid = sub.channel_id.clone();
                 let active = route == Route::Channel(cid.clone());
-                col = col.child(
-                    row(SharedString::from(format!("s-sub-{}", sub.channel_id)), avatar(sub.avatar.as_deref(), px(24.), &sub.name, cx), sub.name.clone(), active)
-                        .on_click(cx.listener(move |this, _, window, cx| this.go(Route::Channel(cid.clone()), window, cx))),
-                );
+                col = col.child(Self::bind_sidebar_nav(
+                    row(SharedString::from(format!("s-sub-{}", sub.channel_id)), avatar(sub.avatar.as_deref(), px(24.), &sub.name, cx), sub.name.clone(), active),
+                    Route::Channel(cid.clone()),
+                    Some((cid, sub.name.clone())),
+                    cx,
+                ));
             }
             if subs.len() > SHOWN {
                 let expanded = self.subs_expanded;
@@ -3130,10 +3184,12 @@ impl AppView {
             let icons = ["music", "gamepad-2", "newspaper", "trophy", "radio", "shirt", "lightbulb"];
             for (i, (name, _)) in innertube::EXPLORE.iter().enumerate() {
                 let active = route == Route::Explore(i);
-                col = col.child(
-                    row(SharedString::from(format!("s-ex-{i}")), ic(icons.get(i).copied().unwrap_or("compass"), active), t(name).to_string(), active)
-                        .on_click(cx.listener(move |this, _, window, cx| this.go(Route::Explore(i), window, cx))),
-                );
+                col = col.child(Self::bind_sidebar_nav(
+                    row(SharedString::from(format!("s-ex-{i}")), ic(icons.get(i).copied().unwrap_or("compass"), active), t(name).to_string(), active),
+                    Route::Explore(i),
+                    None,
+                    cx,
+                ));
             }
         }
         col = col
