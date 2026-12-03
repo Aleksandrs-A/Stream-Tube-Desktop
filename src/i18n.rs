@@ -33,20 +33,23 @@ pub enum AppLanguage {
     ChineseSimplified,
     #[serde(rename = "zh-TW")]
     ChineseTraditional,
+    #[serde(rename = "ar")]
+    Arabic,
 }
 
 impl AppLanguage {
     pub const OPTIONS: &[(Self, &str)] = &[
         (Self::English, "English"),
-        (Self::SpanishLatinAmerica, "Español (Latinoamérica)"),
         (Self::Azerbaijani, "Azərbaycanca"),
         (Self::German, "Deutsch"),
+        (Self::SpanishLatinAmerica, "Español (Latinoamérica)"),
         (Self::French, "Français"),
         (Self::Turkish, "Türkçe"),
         (Self::Vietnamese, "Tiếng Việt"),
         (Self::Russian, "Русский"),
         (Self::Ukrainian, "Українська"),
         (Self::Kazakh, "Қазақша"),
+        (Self::Arabic, "العربية"),
         (Self::Japanese, "日本語"),
         (Self::ChineseSimplified, "简体中文"),
         (Self::ChineseTraditional, "繁體中文"),
@@ -56,6 +59,7 @@ impl AppLanguage {
         match self {
             Self::English => "en",
             Self::SpanishLatinAmerica => "es-419",
+            Self::Arabic => "ar",
             Self::Russian => "ru",
             Self::French => "fr",
             Self::Azerbaijani => "az",
@@ -72,6 +76,7 @@ impl AppLanguage {
 
     fn catalog(self) -> Option<&'static Catalog> {
         static ES_419: Catalog = Catalog::new(include_str!("i18n/locales/es-419.json"));
+        static AR: Catalog = Catalog::new(include_str!("i18n/locales/ar.json"));
         static RU: Catalog = Catalog::new(include_str!("i18n/locales/ru.json"));
         static FR: Catalog = Catalog::new(include_str!("i18n/locales/fr.json"));
         static AZ: Catalog = Catalog::new(include_str!("i18n/locales/az.json"));
@@ -87,6 +92,7 @@ impl AppLanguage {
         Some(match self {
             Self::English => return None,
             Self::SpanishLatinAmerica => &ES_419,
+            Self::Arabic => &AR,
             Self::Russian => &RU,
             Self::French => &FR,
             Self::Azerbaijani => &AZ,
@@ -265,5 +271,19 @@ mod tests {
             format_template("{0}%", &[&format_args!("{:.1}", 1.24)]),
             "1.2%"
         );
+    }
+
+    #[test]
+    fn arabic_interface_round_trips_and_translates() {
+        let settings: Settings =
+            serde_json::from_str(r#"{"app_language":"ar","language":"en"}"#).unwrap();
+        assert_eq!(settings.app_language, AppLanguage::Arabic);
+        assert_eq!(
+            serde_json::to_value(settings).unwrap()["app_language"],
+            "ar"
+        );
+        assert_eq!(AppLanguage::Arabic.translate("Settings"), "الإعدادات");
+        assert_eq!(AppLanguage::Arabic.translate("Home"), "الصفحة الرئيسية");
+        assert_eq!(AppLanguage::Arabic.translate("Subscribe"), "اشتراك");
     }
 }
