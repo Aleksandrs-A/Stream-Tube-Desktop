@@ -914,5 +914,22 @@
   "Quit": "Thoát",
   "Return to player": "Quay lại trình phát",
   "Subtitles/closed captions unavailable": "Không có phụ đề",
-  "Video hidden. Manage in Settings → Content filters": "Đã ẩn video. Quản lý trong Cài đặt → Bộ lọc nội dung"
+  "Video hidden. Manage in Settings → Content filters": "Đã ẩn video. Quản lý trong Cài đặt → Bộ lọc nội dung",
+  "MP4 (H.264 + AAC, 1080p)": "MP4 (H.264 + AAC, 1080p)",
+  "Members only": "Chỉ dành cho hội viên",
+  "Import from FreeTube": "Nhập từ FreeTube",
+  "Choose FreeTube's settings.db": "Chọn tệp settings.db của FreeTube",
+  "Imported {0} blocked channels": "Đã nhập {0} kênh bị chặn",
+  "No new blocked channels in this file": "Không có kênh bị chặn mới nào trong tệp này",
+  "Play": "Phát",
+  "Pause": "Tạm dừng",
+  "Next": "Tiếp theo",
+  "Mute": "Tắt tiếng",
+  "Unmute": "Bật tiếng",
+  "Theater mode": "Chế độ rạp hát",
+  "Default view": "Chế độ xem mặc định",
+  "Full screen": "Toàn màn hình",
+  "Exit full screen": "Thoát chế độ toàn màn hình",
+  "{0} seconds": "{0} giây",
+  "1 second": "1 giây"
 }

@@ -914,5 +914,22 @@
   "Quit": "Salir",
   "Return to player": "Volver al reproductor",
   "Subtitles/closed captions unavailable": "Subtítulos no disponibles",
-  "Video hidden. Manage in Settings → Content filters": "Video oculto. Gestiónalo en Ajustes → Filtros de contenido"
+  "Video hidden. Manage in Settings → Content filters": "Video oculto. Gestiónalo en Ajustes → Filtros de contenido",
+  "MP4 (H.264 + AAC, 1080p)": "MP4 (H.264 + AAC, 1080p)",
+  "Members only": "Solo para miembros",
+  "Import from FreeTube": "Importar desde FreeTube",
+  "Choose FreeTube's settings.db": "Elige el archivo settings.db de FreeTube",
+  "Imported {0} blocked channels": "Se importaron {0} canales bloqueados",
+  "No new blocked channels in this file": "No hay canales bloqueados nuevos en este archivo",
+  "Play": "Reproducir",
+  "Pause": "Pausar",
+  "Next": "Siguiente",
+  "Mute": "Silenciar",
+  "Unmute": "Activar sonido",
+  "Theater mode": "Modo cine",
+  "Default view": "Vista predeterminada",
+  "Full screen": "Pantalla completa",
+  "Exit full screen": "Salir de pantalla completa",
+  "{0} seconds": "{0} segundos",
+  "1 second": "1 segundo"
 }
