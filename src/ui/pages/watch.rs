@@ -451,7 +451,7 @@ impl WatchPage {
             }).detach();
         }
         cx.spawn(async move |this, cx| {
-            let info = blocking(move || innertube::watch_next(&id, pid.as_deref())).await;
+            let info = blocking(move || innertube::watch_page(&id, pid.as_deref())).await;
             let _ = this.update(cx, |this, cx| {
                 match info {
                     Ok(w) => {

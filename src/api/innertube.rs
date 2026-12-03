@@ -1163,6 +1163,26 @@ fn description_links(attributed: &Value, text: &str) -> Vec<DescriptionLink> {
     links
 }
 
+/// The watch page's details, with an "Up next" column even when YouTube sends
+/// none: it does that for some videos, often past live streams with a chat
+/// replay (#350), and then the channel's latest uploads stand in, so autoplay
+/// still has a next video. (Recommendations use `watch_next`: they want only
+/// YouTube's own related videos.)
+pub fn watch_page(video_id: &str, playlist_id: Option<&str>) -> Result<WatchInfo> {
+    let mut w = watch_next(video_id, playlist_id)?;
+    if w.related.is_empty() && !w.channel.id.is_empty() {
+        if let Ok(uploads) = channel(&w.channel.id, Some(crate::feed::VIDEOS_TAB)) {
+            w.related = uploads
+                .page
+                .items
+                .into_iter()
+                .filter(|item| matches!(item, Item::Video(v) if v.id != video_id))
+                .collect();
+        }
+    }
+    Ok(w)
+}
+
 pub fn watch_next(video_id: &str, playlist_id: Option<&str>) -> Result<WatchInfo> {
     let mut body = json!({ "videoId": video_id, "contentCheckOk": true, "racyCheckOk": true });
     if let Some(p) = playlist_id {
@@ -1345,19 +1365,6 @@ pub fn watch_next(video_id: &str, playlist_id: Option<&str>) -> Result<WatchInfo
     if crate::store::settings_snapshot().original_video_titles {
         if let Ok(title) = original_video_title(video_id) {
             w.title = title;
-        }
-    }
-    // YouTube sends no "Up next" at all for some videos, often past live streams
-    // with a chat replay (#350): the channel's latest uploads stand in, so the
-    // column isn't empty and autoplay still has a next video
-    if w.related.is_empty() && !w.channel.id.is_empty() {
-        if let Ok(uploads) = channel(&w.channel.id, Some(crate::feed::VIDEOS_TAB)) {
-            w.related = uploads
-                .page
-                .items
-                .into_iter()
-                .filter(|item| matches!(item, Item::Video(v) if v.id != video_id))
-                .collect();
         }
     }
     Ok(w)
@@ -1846,7 +1853,7 @@ mod tests {
     #[test]
     #[ignore]
     fn live_watch_without_related() {
-        let w = watch_next("1dMuR5g0rlI", None).unwrap();
+        let w = watch_page("1dMuR5g0rlI", None).unwrap();
         println!("{} related", w.related.len());
         assert!(!w.related.is_empty());
         assert!(w.related.iter().all(|i| !matches!(i, Item::Video(v) if v.id == "1dMuR5g0rlI")));
