@@ -935,5 +935,6 @@
   "Exit full screen": "全画面表示を終了",
   "{0} seconds": "{0} 秒",
   "1 second": "1 秒",
-  "Hide members-only videos": "メンバー限定の動画を非表示"
+  "Hide members-only videos": "メンバー限定の動画を非表示",
+  "Keep playing in a small player when you leave a video (off: stop it)": "動画から離れたときに小さなプレーヤーで再生を続ける (オフ: 停止する)"
 }

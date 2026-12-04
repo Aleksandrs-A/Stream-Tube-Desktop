@@ -935,5 +935,6 @@
   "Exit full screen": "Вийти з повноекранного режиму",
   "{0} seconds": "{0} сек.",
   "1 second": "1 секунда",
-  "Hide members-only videos": "Приховувати відео лише для спонсорів"
+  "Hide members-only videos": "Приховувати відео лише для спонсорів",
+  "Keep playing in a small player when you leave a video (off: stop it)": "Продовжувати відтворення в маленькому програвачі, коли ви залишаєте сторінку відео (вимк.: зупинити)"
 }

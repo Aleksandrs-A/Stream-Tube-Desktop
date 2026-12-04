@@ -38,6 +38,9 @@ pub struct Settings {
     pub theater_mode: bool,
     pub theater_full_height: bool,
     pub pip_always_on_top: bool,
+    /// off: leaving the watch page stops the video instead of playing it on in
+    /// the in-app mini player
+    pub mini_player: bool,
     pub default_quality: u32,
     pub codec_pref: String,
     pub default_speed: f64,
@@ -190,6 +193,7 @@ impl Default for Settings {
             theater_mode: false,
             theater_full_height: false,
             pip_always_on_top: false,
+            mini_player: true,
             default_quality: 1080,
             codec_pref: "vp9".into(),
             default_speed: 1.0,

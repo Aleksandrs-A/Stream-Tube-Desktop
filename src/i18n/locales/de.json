@@ -935,5 +935,6 @@
   "Exit full screen": "Vollbildmodus beenden",
   "{0} seconds": "{0} Sekunden",
   "1 second": "1 Sekunde",
-  "Hide members-only videos": "Videos nur für Mitglieder ausblenden"
+  "Hide members-only videos": "Videos nur für Mitglieder ausblenden",
+  "Keep playing in a small player when you leave a video (off: stop it)": "In einem kleinen Player weiterspielen, wenn du ein Video verlässt (aus: anhalten)"
 }

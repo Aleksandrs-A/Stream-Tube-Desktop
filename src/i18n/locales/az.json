@@ -935,5 +935,6 @@
   "Exit full screen": "Tam ekrandan çıxın",
   "{0} seconds": "{0} saniyə",
   "1 second": "1 saniyə",
-  "Hide members-only videos": "Yalnız üzvlər üçün olan videoları gizlədin"
+  "Hide members-only videos": "Yalnız üzvlər üçün olan videoları gizlədin",
+  "Keep playing in a small player when you leave a video (off: stop it)": "Videodan çıxanda kiçik pleyerdə oynatmağa davam et (söndürülüb: dayandır)"
 }

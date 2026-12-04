@@ -223,6 +223,42 @@ fn pause_short_on_leave(old: &Route, new: &Route, cx: &mut App) {
     }
 }
 
+/// With the mini player turned off, leaving the watch page stops its video rather
+/// than playing it on out of sight. Not while it's in the floating window or the
+/// music mode bar, which show it elsewhere.
+fn stop_on_leave(old: &Route, new: &Route, cx: &mut App) {
+    let playback_page = |r: &Route| matches!(r, Route::Watch { .. } | Route::Shorts(_));
+    if playback_page(old) && !playback_page(new) {
+        stop_without_mini_player(cx);
+    }
+}
+
+/// Stops the video the mini player would show, when it's turned off (also right
+/// as it's turned off in Settings, where the video was playing in it).
+pub(crate) fn stop_without_mini_player(cx: &mut App) {
+    if store::settings_snapshot().mini_player || super::music::on(cx) {
+        return;
+    }
+    let p = player(cx);
+    if crate::ui::pip::owner(cx).as_ref() == Some(&p) {
+        return;
+    }
+    p.update(cx, |p, cx| {
+        // a paused Short isn't shown in the mini player either: keep it to resume
+        if p.video.as_ref().is_some_and(|v| !(v.is_short && p.paused)) {
+            p.stop(cx);
+            cx.notify();
+        }
+    });
+}
+
+/// Whether the Miniplayer button and the `i` key open the floating window rather
+/// than the in-app mini player.
+pub(crate) fn pip_in_window() -> bool {
+    let s = store::settings_snapshot();
+    s.pip_always_on_top || !s.mini_player
+}
+
 /// Whether the watch page for `video_id` is the page on screen (not one kept in
 /// the back history while the video plays in the mini player).
 pub(crate) fn showing_watch_page(video_id: &str, cx: &App) -> bool {
@@ -927,7 +963,11 @@ impl AppView {
     fn mini_video(player: &Player) -> Option<&VideoItem> {
         // a finished video leaves the mini player, unless autoplay is about to play
         // the next one in it; a paused Short (left on the Shorts page) isn't shown
-        let continues = player.autoplay_next.is_some() && store::settings_snapshot().autoplay_next;
+        let settings = store::settings_snapshot();
+        if !settings.mini_player {
+            return None;
+        }
+        let continues = player.autoplay_next.is_some() && settings.autoplay_next;
         player.video.as_ref().filter(|v| (!player.eof || continues) && !(v.is_short && player.paused))
     }
 
@@ -1726,6 +1766,7 @@ impl AppView {
         let old_route = std::mem::replace(&mut self.route, route);
         let old_page = std::mem::replace(&mut self.page, page);
         pause_short_on_leave(&old_route, &self.route, cx);
+        stop_on_leave(&old_route, &self.route, cx);
         // Don't keep stale watch pages in history for the same video
         self.history.push((old_route, old_page));
         if self.history.len() > 40 {
@@ -1791,6 +1832,11 @@ impl AppView {
             }
             _ => None,
         };
+        // tabs share one player here; with independent playback a tab's video plays
+        // on in the background instead (its tab resumes it from `playback` above)
+        if !self.independent_tab_playback {
+            stop_on_leave(&self.route, &self.tabs[index].route, cx);
+        }
         // and show the other one
         self.active_tab = index;
         if self.independent_tab_playback {
@@ -2121,6 +2167,7 @@ impl AppView {
             let cur_r = std::mem::replace(&mut self.route, r);
             let cur_p = std::mem::replace(&mut self.page, p);
             pause_short_on_leave(&cur_r, &self.route, cx);
+            stop_on_leave(&cur_r, &self.route, cx);
             self.forward.push((cur_r, cur_p));
             if cx.global::<UiState>().fullscreen && !matches!(self.route, Route::Watch { .. } | Route::Shorts(_)) {
                 toggle_fullscreen(window, cx);
@@ -2143,6 +2190,7 @@ impl AppView {
             let cur_r = std::mem::replace(&mut self.route, r);
             let cur_p = std::mem::replace(&mut self.page, p);
             pause_short_on_leave(&cur_r, &self.route, cx);
+            stop_on_leave(&cur_r, &self.route, cx);
             self.history.push((cur_r, cur_p));
             if cx.global::<UiState>().fullscreen && !matches!(self.route, Route::Watch { .. } | Route::Shorts(_)) {
                 toggle_fullscreen(window, cx);
@@ -2805,10 +2853,12 @@ impl AppView {
             ("'", _) => toggle_windowed_fullscreen(window, cx),
             ("t", false) => toggle_theater_mode(cx),
             ("i", false) => {
-                if matches!(self.route, Route::Watch { .. }) && store::settings_snapshot().pip_always_on_top {
+                if matches!(self.route, Route::Watch { .. }) && pip_in_window() {
                     // like the player's Miniplayer button: the floating window when chosen
                     exit_fullscreen(window, cx);
                     crate::ui::pip::open(cx);
+                } else if matches!(self.route, Route::Shorts(_)) && !store::settings_snapshot().mini_player {
+                    // no mini player to leave to: leaving would only stop the Short
                 } else if matches!(self.route, Route::Watch { .. } | Route::Shorts(_)) {
                     exit_fullscreen(window, cx);
                     self.leave_to_mini_player(window, cx);

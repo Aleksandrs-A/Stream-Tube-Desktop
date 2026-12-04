@@ -199,6 +199,9 @@ fn after_change(id: &str, window: &mut Window, cx: &mut App) {
         apply_theme(Some(window), cx);
         crate::player::controller::apply_settings(cx);
     }
+    if id == "mini-player" {
+        crate::ui::app::stop_without_mini_player(cx);
+    }
     crate::ui::app::refresh_all_pages(cx);
 }
 
@@ -743,6 +746,12 @@ impl SettingsPage {
                 "Picture-in-picture above other apps",
                 "",
                 switch("pip-always-on-top", s.pip_always_on_top, |s, v| s.pip_always_on_top = v, cx),
+                cx,
+            ))
+            .child(row(
+                "Miniplayer",
+                "Keep playing in a small player when you leave a video (off: stop it)",
+                switch("mini-player", s.mini_player, |s, v| s.mini_player = v, cx),
                 cx,
             ))
             .child(row("Show video title in player", "Display the title in the upper-left corner of the player", switch("spt", s.show_player_title, |s, v| s.show_player_title = v, cx), cx))

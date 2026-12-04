@@ -935,5 +935,6 @@
   "Exit full screen": "Quitter le mode plein écran",
   "{0} seconds": "{0} secondes",
   "1 second": "1 seconde",
-  "Hide members-only videos": "Masquer les vidéos réservées aux membres"
+  "Hide members-only videos": "Masquer les vidéos réservées aux membres",
+  "Keep playing in a small player when you leave a video (off: stop it)": "Continuer la lecture dans un petit lecteur quand vous quittez une vidéo (désactivé : l’arrêter)"
 }

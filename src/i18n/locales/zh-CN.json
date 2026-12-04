@@ -935,5 +935,6 @@
   "Exit full screen": "退出全屏",
   "{0} seconds": "{0} 秒",
   "1 second": "1 秒",
-  "Hide members-only videos": "隐藏会员专享视频"
+  "Hide members-only videos": "隐藏会员专享视频",
+  "Keep playing in a small player when you leave a video (off: stop it)": "离开视频时在小播放器中继续播放（关闭：停止播放）"
 }

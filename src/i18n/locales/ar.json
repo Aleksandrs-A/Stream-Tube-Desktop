@@ -932,5 +932,6 @@
   "Exit full screen": "الخروج من وضع ملء الشاشة",
   "{0} seconds": "{0} ثوانٍ",
   "1 second": "ثانية واحدة",
-  "Hide members-only videos": "إخفاء الفيديوهات المخصّصة للأعضاء فقط"
+  "Hide members-only videos": "إخفاء الفيديوهات المخصّصة للأعضاء فقط",
+  "Keep playing in a small player when you leave a video (off: stop it)": "مواصلة التشغيل في مشغّل صغير عند مغادرة الفيديو (عند الإيقاف: يتوقف الفيديو)"
 }

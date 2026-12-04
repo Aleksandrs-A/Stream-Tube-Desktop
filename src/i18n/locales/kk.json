@@ -935,5 +935,6 @@
   "Exit full screen": "Толық экраннан шығу",
   "{0} seconds": "{0} секунд",
   "1 second": "1 секунд",
-  "Hide members-only videos": "Тек мүшелерге арналған бейнелерді жасыру"
+  "Hide members-only videos": "Тек мүшелерге арналған бейнелерді жасыру",
+  "Keep playing in a small player when you leave a video (off: stop it)": "Бейнеден шыққанда шағын ойнатқышта ойнатуды жалғастыру (өшірулі: тоқтату)"
 }
