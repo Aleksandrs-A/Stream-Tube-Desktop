@@ -17,6 +17,13 @@
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license">
 </p>
 
+<h3 align="center">📱 Stream Tube for Android is out!</h3>
+
+<p align="center">
+  The same ad-free, private YouTube experience on your phone, with your Home, subscriptions and history synced from your Google account.<br>
+  <a href="https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop/releases/tag/android-v1.0.1"><b>Download StreamTube-Android-1.0.1.apk</b></a> · <a href="#stream-tube-for-android">See what it can do</a>
+</p>
+
 <p align="center">
   <img src="docs/screenshots/home.png" alt="Home feed" width="900">
 </p>
@@ -162,6 +169,11 @@ goes through libmpv, so it starts fast and scrolls smoothly even with big feeds.
 
 Get the latest build from the [Releases page](https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop/releases).
 If something doesn't work, please [open an issue](https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop/issues).
+
+**Android 8.0 or newer**: download `StreamTube-Android-<version>.apk` from the
+[latest Android release](https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop/releases/tag/android-v1.0.1)
+and open it on your phone (allow installing from your browser or file manager when asked).
+The app updates itself after that. See [Stream Tube for Android](#stream-tube-for-android).
 
 **Windows 10/11 (64-bit)**: run `StreamTube-<version>-setup.exe`. It installs for
 your user only, so no administrator prompt, and the app updates itself when a new
