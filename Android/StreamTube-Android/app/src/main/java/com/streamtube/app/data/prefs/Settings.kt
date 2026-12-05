@@ -121,6 +121,7 @@ data class AppSettings(
     val swipeToDismissFullscreen: Boolean = true,
     // Shorts
     val shortsAutoAdvance: Boolean = false,
+    val shortsFullscreen: Boolean = false,
     val shortsInRegularPlayer: Boolean = false,
     // SponsorBlock
     val sbEnabled: Boolean = true,
@@ -215,6 +216,7 @@ object K {
     val swipeVolume = booleanPreferencesKey("swipe_volume")
     val swipeToDismissFullscreen = booleanPreferencesKey("swipe_dismiss_fullscreen")
     val shortsAutoAdvance = booleanPreferencesKey("shorts_auto_advance")
+    val shortsFullscreen = booleanPreferencesKey("shorts_fullscreen")
     val shortsInRegularPlayer = booleanPreferencesKey("shorts_regular_player")
     val sbEnabled = booleanPreferencesKey("sb_enabled")
     val sbActions = stringPreferencesKey("sb_actions")
@@ -315,6 +317,7 @@ fun Preferences.toSettings(): AppSettings {
         swipeVolume = this[K.swipeVolume] ?: d.swipeVolume,
         swipeToDismissFullscreen = this[K.swipeToDismissFullscreen] ?: d.swipeToDismissFullscreen,
         shortsAutoAdvance = this[K.shortsAutoAdvance] ?: d.shortsAutoAdvance,
+        shortsFullscreen = this[K.shortsFullscreen] ?: d.shortsFullscreen,
         shortsInRegularPlayer = this[K.shortsInRegularPlayer] ?: d.shortsInRegularPlayer,
         sbEnabled = this[K.sbEnabled] ?: d.sbEnabled,
         sbActions = decodeSbActions(this[K.sbActions]),

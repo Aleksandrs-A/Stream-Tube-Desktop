@@ -216,6 +216,18 @@ class AccountRepository(private val store: SecureStore) {
         }
     }
 
+    /** Posts [text] to a live stream's chat as the signed-in account. */
+    suspend fun sendLiveChat(channelId: String, videoId: String, text: String) {
+        val (client, auth) = reader() ?: throw IOException("Sign in to chat")
+        val r = InnerTube.call("live_chat/send_message", client, auth) {
+            put("params", com.streamtube.app.data.innertube.LiveChat.sendParams(channelId, videoId))
+            put("clientMessageId", "st" + System.nanoTime().toString(16))
+            putJsonObject("richMessage") { putJsonArray("textSegments") { add(buildJsonObject { put("text", text) }) } }
+        }
+        val err = J.find(r, "liveChatRestrictedParticipationRenderer") ?: J.find(r, "errorMessage")
+        if (err != null) throw IOException(J.optText(err["message"] ?: err) ?: "YouTube didn't accept the message")
+    }
+
     /**
      * The account's own home feed (YouTube's recommendations for it): the browser session's,
      * which carries channel avatars, else the TV sign-in's.

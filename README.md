@@ -21,7 +21,7 @@
 
 <p align="center">
   The same ad-free, private YouTube experience on your phone, with your Home, subscriptions and history synced from your Google account.<br>
-  <a href="https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop/releases/tag/android-v1.0.1"><b>Download StreamTube-Android-1.0.1.apk</b></a> · <a href="#stream-tube-for-android">See what it can do</a>
+  <a href="https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop/releases/tag/android-v1.1.0"><b>Download StreamTube-Android-1.1.0.apk</b></a> · <a href="#stream-tube-for-android">See what it can do</a>
 </p>
 
 <p align="center">
@@ -171,7 +171,7 @@ Get the latest build from the [Releases page](https://github.com/Avaneesh-Inamda
 If something doesn't work, please [open an issue](https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop/issues).
 
 **Android 8.0 or newer**: download `StreamTube-Android-<version>.apk` from the
-[latest Android release](https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop/releases/tag/android-v1.0.1)
+[latest Android release](https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop/releases/tag/android-v1.1.0)
 and open it on your phone (allow installing from your browser or file manager when asked).
 The app updates itself after that. See [Stream Tube for Android](#stream-tube-for-android).
 
@@ -251,7 +251,7 @@ the installer's SHA-256 before running it.
 
 ## Stream Tube for Android
 
-The `Android/StreamTube-Android/` directory contains the native Android app (version `1.0.1`, Android 8.0+ / API 26+), built with **Kotlin**, **Jetpack Compose (Material 3 + Material You)**, **Media3 (ExoPlayer)**, **Room**, and **NewPipeExtractor**. Download the signed **`StreamTube-Android-1.0.1.apk`** from the [Releases](https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop/releases) page.
+The `Android/StreamTube-Android/` directory contains the native Android app (version `1.1.0`, Android 8.0+ / API 26+), built with **Kotlin**, **Jetpack Compose (Material 3 + Material You)**, **Media3 (ExoPlayer)**, **Room**, and **NewPipeExtractor**. Download the signed **`StreamTube-Android-1.1.0.apk`** from the [Releases](https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop/releases) page.
 
 <p align="center">
   <img src="docs/screenshots/android.png" alt="Stream Tube Android — Watch Player" width="260" />
@@ -261,6 +261,8 @@ The `Android/StreamTube-Android/` directory contains the native Android app (ver
 
 **Android features**
 - **A Home that follows you**: built from what you watch and search for (in the app and, when signed in, on your Google account), mixed with your account's own recommendations and new uploads from your subscriptions. Pull to refresh for a fresh pick, and it keeps loading as you scroll
+- **Live chat**: read a stream's Top chat or every message as it arrives, and chat when signed in
+- **YouTube-style fullscreen**: like, dislike, comments, save and share under the seek bar; chapters, comments and live chat open beside the video
 - **Account sync**: signing in brings in your subscriptions, watch history and search history; pull down on the **You** tab to sync again
 - **Navigation like YouTube's**: tap the current tab to jump to the top (again to refresh), tap it from a sub-page to go back to its main page; swipe the comments, description, chapters and queue panels down to close them
 - **Ad-free playback**: DASH/HLS/progressive streams up to 4K, codec selection (AV1, VP9, H.264), audio-only mode, playback speed (with per-channel memory), chapters, seek-bar preview thumbnails, customizable captions, and `FLAG_KEEP_SCREEN_ON` during video, mini-player, and PiP playback

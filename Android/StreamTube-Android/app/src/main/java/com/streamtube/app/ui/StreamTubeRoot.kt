@@ -249,7 +249,7 @@ fun StreamTubeRoot(container: AppContainer, hooks: ActivityHooks, links: Flow<St
             }
             val backStack by nav.currentBackStackEntryAsState()
             val dest = backStack?.destination
-            val showBottomBar = dest != null && !(dest.hasRoute<SearchRoute>() || dest.hasRoute<SettingsRoute>() || dest.hasRoute<ShortsViewerRoute>() || dest.hasRoute<WebSignInRoute>() || dest.hasRoute<AccountRoute>())
+            val showBottomBar = dest != null && !(dest.hasRoute<SearchRoute>() || dest.hasRoute<SettingsRoute>() || dest.hasRoute<ShortsViewerRoute>() || (settings.shortsFullscreen && dest.hasRoute<ShortsRoute>()) || dest.hasRoute<WebSignInRoute>() || dest.hasRoute<AccountRoute>())
             val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             val barHeight = if (showBottomBar) 56.dp + navInset else navInset
             val p = if (hasPlayer) sheet.progress.value else 0f

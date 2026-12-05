@@ -112,6 +112,8 @@ fun PlayerControls(
     onOpenSettings: () -> Unit,
     onOpenChapters: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Like, dislike, comments, save and share, under the seek bar in fullscreen (as on YouTube). */
+    fullscreenActions: (@Composable () -> Unit)? = null,
 ) {
     val settings = LocalSettings.current
     val progress by manager.progress.collectAsState()
@@ -355,6 +357,9 @@ fun PlayerControls(
                             modifier = Modifier.padding(horizontal = 16.dp),
                         )
                     }
+                    if (fullscreen && fullscreenActions != null) {
+                        Box(Modifier.padding(top = 6.dp)) { fullscreenActions() }
+                    }
                 }
             }
         }
@@ -380,7 +385,7 @@ fun PlayerControls(
                 ScrubPreview(
                     ms, progress.durationMs, state.details?.storyboards.orEmpty(), state.details?.chapters.orEmpty(),
                     showThumbnail = settings.seekbarThumbnails,
-                    modifier = Modifier.align(Alignment.BottomStart).offset(x = x, y = if (fullscreen) (-80).dp else (-30).dp).width(previewW),
+                    modifier = Modifier.align(Alignment.BottomStart).offset(x = x, y = if (fullscreen) (-130).dp else (-30).dp).width(previewW),
                 )
             }
         }
@@ -388,7 +393,7 @@ fun PlayerControls(
         // SponsorBlock skip prompt.
         AnimatedVisibility(
             state.skipPrompt != null,
-            Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = if (fullscreen) 92.dp else 40.dp),
+            Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = if (fullscreen) 140.dp else 40.dp),
             enter = slideInHorizontally { it / 2 } + fadeIn(), exit = slideOutHorizontally { it / 2 } + fadeOut(),
         ) {
             val seg = state.skipPrompt

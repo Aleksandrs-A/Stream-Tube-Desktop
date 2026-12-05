@@ -30,6 +30,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -153,8 +156,8 @@ fun PlayerSheet(
 
     BackHandler(enabled = sheet.progress.targetValue > 0.5f) {
         when {
-            sheet.fullscreen -> sheet.fullscreen = false
             sheet.panel != null -> sheet.panel = null
+            sheet.fullscreen -> sheet.fullscreen = false
             else -> scope.launch { sheet.collapse() }
         }
     }
@@ -247,7 +250,11 @@ fun PlayerSheet(
                         WatchDetails(manager, state, vm, onPanel = { sheet.panel = it }, onDownload = onDownload, onSave = onSave)
                     }
                     Box(Modifier.offset(y = topPad + videoH).width(videoWExpanded).height(fullH - topPad - videoH).graphicsLayer { alpha = detailAlpha }) {
-                        val panel = sheet.panel ?: if (settings.hideComments) null else WatchPanel.Comments
+                        val panel = sheet.panel ?: when {
+                            settings.hideComments -> null
+                            state.details?.isLive == true -> WatchPanel.LiveChat
+                            else -> WatchPanel.Comments
+                        }
                         if (panel != null) PanelContent(panel, manager, state, vm, onLink, closable = sheet.panel != null) { sheet.panel = null }
                     }
                 } else {
@@ -303,8 +310,31 @@ fun PlayerSheet(
                         onCollapse = { scope.launch { sheet.collapse() } },
                         onOpenSettings = { showSettings = true },
                         onOpenChapters = { sheet.panel = WatchPanel.Chapters },
+                        fullscreenActions = {
+                            FullscreenActions(
+                                vm, state,
+                                onComments = { sheet.panel = if (state.details?.isLive == true) WatchPanel.LiveChat else WatchPanel.Comments },
+                                onSave = onSave,
+                            )
+                        },
                         modifier = Modifier.alpha(((p - 0.6f) / 0.4f).coerceIn(0f, 1f)),
                     )
+                }
+                // Fullscreen: chapters, comments and the rest open beside the video, as on YouTube.
+                androidx.compose.animation.AnimatedVisibility(
+                    sheet.fullscreen && sheet.panel != null, Modifier.align(Alignment.CenterEnd),
+                    enter = androidx.compose.animation.slideInHorizontally { it } + fadeIn(),
+                    exit = androidx.compose.animation.slideOutHorizontally { it } + fadeOut(),
+                ) {
+                    var lastPanel by remember { mutableStateOf(sheet.panel) }
+                    sheet.panel?.let { lastPanel = it }
+                    Box(
+                        Modifier.fillMaxHeight().width((fullW * 0.42f).coerceIn(300.dp, 440.dp))
+                            .background(MaterialTheme.colorScheme.background)
+                            .windowInsetsPadding(WindowInsets.navigationBars.only(androidx.compose.foundation.layout.WindowInsetsSides.End))
+                    ) {
+                        lastPanel?.let { PanelContent(it, manager, state, vm, onLink, closable = true) { sheet.panel = null } }
+                    }
                 }
                 if (stats && p > 0.6f) StatsOverlay(manager, Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 48.dp))
             }
@@ -357,6 +387,7 @@ private fun PanelContent(
         WatchPanel.Comments -> CommentsPanel(vm, manager, onLink, close)
         WatchPanel.Chapters -> if (d != null) ChaptersPanel(manager, d, close)
         WatchPanel.Queue -> QueuePanel(manager, state, close)
+        WatchPanel.LiveChat -> LiveChatPanel(vm, close)
     }
 }
 

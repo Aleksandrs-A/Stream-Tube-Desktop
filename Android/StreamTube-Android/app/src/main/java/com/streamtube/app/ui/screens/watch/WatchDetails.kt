@@ -113,7 +113,7 @@ import com.streamtube.app.ui.components.shimmer
 import com.streamtube.app.ui.theme.StreamTubeTheme
 import com.streamtube.app.util.Format
 
-enum class WatchPanel { Description, Comments, Chapters, Queue }
+enum class WatchPanel { Description, Comments, Chapters, Queue, LiveChat }
 
 /** Returns a handler for links in descriptions and comments. */
 @Composable
@@ -234,7 +234,9 @@ fun WatchDetails(
             }
         }
         if (!settings.hideComments) item(key = "comments") {
-            commentsCtrl?.let { ctrl ->
+            val live = vm.liveChat.collectAsState().value
+            if (live != null) LiveChatTeaser(live) { onPanel(WatchPanel.LiveChat) }
+            else commentsCtrl?.let { ctrl ->
                 val cs by ctrl.state.collectAsState()
                 CommentsTeaser(
                     count = cs.countText ?: cs.items.size.takeIf { it > 0 }?.let { if (cs.endReached) "$it" else "$it+" },
@@ -437,7 +439,10 @@ fun DescriptionPanel(d: VideoDetails, votesLikes: Long, onLink: (String) -> Unit
     PanelScaffold("Description", onClose = onClose) {
         LazyColumn(contentPadding = PaddingValues(16.dp)) {
             item {
-                Text(d.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                // Long-press to select and copy, as in YouTube's description.
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text(d.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
                 Spacer(Modifier.height(16.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     Stat(if (d.likeCount >= 0) Format.compact(d.likeCount) else if (votesLikes >= 0) Format.compact(votesLikes) else "—", "Likes")
@@ -448,12 +453,16 @@ fun DescriptionPanel(d: VideoDetails, votesLikes: Long, onLink: (String) -> Unit
                 Spacer(Modifier.height(16.dp))
                 if (!settings.hideDescription && d.description.isNotBlank()) {
                     Surface(shape = RoundedCornerShape(12.dp), color = StreamTubeTheme.extra.chip, modifier = Modifier.fillMaxWidth()) {
-                        Text(rememberRichText(d.description, d.descriptionIsHtml, onLink), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(12.dp))
+                        androidx.compose.foundation.text.selection.SelectionContainer {
+                            Text(rememberRichText(d.description, d.descriptionIsHtml, onLink), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(12.dp))
+                        }
                     }
                 }
                 if (d.tags.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
-                    Text(d.tags.take(12).joinToString("  ") { "#" + it.replace(" ", "") }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(d.tags.take(12).joinToString("  ") { "#" + it.replace(" ", "") }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                    }
                 }
                 val extra = listOfNotNull(d.category?.let { "Category: $it" }, d.license?.let { "License: $it" })
                 if (extra.isNotEmpty()) {

@@ -138,11 +138,12 @@ object YouTubeWeb {
                 put("disablePlayerResponse", true)
                 put("inputType", "REEL_WATCH_INPUT_TYPE_SEEDLESS")
             }
-            J.s(r, "/replacementEndpoint/reelWatchEndpoint/videoId")?.takeIf { it.isNotEmpty() }?.let { first += short(it) }
+            if (!J.isAd(r["replacementEndpoint"])) J.s(r, "/replacementEndpoint/reelWatchEndpoint/videoId")?.takeIf { it.isNotEmpty() }?.let { first += short(it) }
             J.str(r["sequenceContinuation"]) ?: throw java.io.IOException("YouTube sent no Shorts")
         }
         val s = InnerTube.call("reel/reel_watch_sequence", auth = auth) { put("sequenceParams", seq) }
-        val ids = J.arr(s["entries"]).mapNotNull { J.s(it, "/command/reelWatchEndpoint/videoId") }
+        // Sponsored Shorts come in the same sequence, marked as ads: leave them out.
+        val ids = J.arr(s["entries"]).filterNot { J.isAd(it) }.mapNotNull { J.s(it, "/command/reelWatchEndpoint/videoId") }
         val items = (first + ids.map(::short)).distinctBy { it.id }
         return items to J.s(s, "/continuationEndpoint/continuationCommand/token")
     }
@@ -154,6 +155,19 @@ object YouTubeWeb {
         val r = InnerTube.call("next") { put("videoId", videoId) }
         val column = J.at(r, "/contents/twoColumnWatchNextResults/secondaryResults") ?: return emptyList()
         return Items.collect(column).items
+    }
+
+    /** A channel's avatar, from its page header. */
+    suspend fun channelAvatar(channelUrl: String): String? {
+        val id = channelUrl.substringAfter("/channel/", "").substringBefore('/').substringBefore('?').takeIf { it.startsWith("UC") }
+            ?: J.str(J.find(InnerTube.call("navigation/resolve_url") { put("url", channelUrl) }, "browseEndpoint")["browseId"])
+            ?: return null
+        val page = InnerTube.call("browse") { put("browseId", id) }
+        val header = page["header"] ?: page["metadata"]
+        val avatar = J.findAll(header, "avatarViewModel").firstOrNull()?.let { it["image"] }
+            ?: J.find(header, "avatar")
+            ?: J.at(page, "/metadata/channelMetadataRenderer/avatar")
+        return J.smallThumb(avatar)
     }
 
     /** A channel's Home tab. */

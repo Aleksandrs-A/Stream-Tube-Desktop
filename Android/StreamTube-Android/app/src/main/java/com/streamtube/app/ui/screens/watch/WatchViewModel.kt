@@ -39,6 +39,10 @@ class WatchViewModel(private val c: AppContainer) : ViewModel() {
     /** The current video's comment section. */
     val comments: StateFlow<CommentsController?> = _comments.asStateFlow()
 
+    private val _liveChat = MutableStateFlow<LiveChatController?>(null)
+    /** The chat of the current video when it is a live stream. */
+    val liveChat: StateFlow<LiveChatController?> = _liveChat.asStateFlow()
+
     private val _cues = MutableStateFlow<List<CallToAction>>(emptyList())
     /** When the creator asks to like or subscribe, read from the captions. */
     val callsToAction: StateFlow<List<CallToAction>> = _cues.asStateFlow()
@@ -65,6 +69,14 @@ class WatchViewModel(private val c: AppContainer) : ViewModel() {
                 val s = c.settings.current
                 if (s.rydEnabled) launch { _votes.value = runCatching { c.dislikes.votes(id) }.getOrNull() }
                 if (!s.hideComments) _comments.value?.load()
+            }
+        }
+        viewModelScope.launch {
+            c.player.state.map { d -> d.details?.takeIf { it.isLive }?.let { it.id to it.channelUrl } }.distinctUntilChanged().collect { live ->
+                _liveChat.value?.stop()
+                _liveChat.value = live?.takeIf { !c.settings.current.hideComments }?.let { (id, url) ->
+                    LiveChatController(viewModelScope, c, id, url).also { it.start() }
+                }
             }
         }
         // Captions arrive with the details; look for "like and subscribe" in them.

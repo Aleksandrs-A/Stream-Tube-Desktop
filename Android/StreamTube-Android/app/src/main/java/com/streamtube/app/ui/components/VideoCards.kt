@@ -176,7 +176,11 @@ fun VideoCard(
                         .clickable(onClick = openChannel),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Avatar(video.channelAvatar, 36.dp)
+                    // Some feeds send no avatar for a few channels: look it up instead of leaving a blank circle.
+                    val avatar by androidx.compose.runtime.produceState(video.channelAvatar ?: c.youtube.knownAvatar(video.channelUrl), video.channelUrl) {
+                        if (value == null) value = c.youtube.channelAvatar(video.channelUrl)
+                    }
+                    Avatar(avatar, 36.dp)
                 }
                 Spacer(Modifier.width(6.dp))
             } else {
