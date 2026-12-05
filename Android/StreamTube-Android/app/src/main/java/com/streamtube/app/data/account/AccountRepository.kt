@@ -216,13 +216,20 @@ class AccountRepository(private val store: SecureStore) {
         }
     }
 
-    /** The account's own home feed (YouTube's recommendations for it). */
+    /**
+     * The account's own home feed (YouTube's recommendations for it): the browser session's,
+     * which carries channel avatars, else the TV sign-in's.
+     */
     suspend fun homeFeed(continuation: String? = null): ItemPage? {
-        val (client, auth) = reader() ?: return null
+        val (client, auth) = historyReader() ?: return null
         val r = InnerTube.call("browse", client, auth) { if (continuation != null) put("continuation", continuation) else put("browseId", "FEwhat_to_watch") }
         val page = Items.collect(r)
         return ItemPage(page.items.filter { it is VideoItem && !it.isShort && it.channelName.isNotEmpty() }, page.continuation)
     }
+
+    /** History is read from the browser session when there is one (what youtube.com shows), else the TV sign-in. */
+    private suspend fun historyReader(): Pair<InnerTube.Client, InnerTubeAuth>? =
+        webAuth()?.let { InnerTube.Client.WEB to it } ?: tvAuth()?.let { InnerTube.Client.TV to it }
 
     /** The channels the account follows (the per-channel tabs of the TV subscriptions page). */
     suspend fun subscribedChannels(): List<ChannelItem> {
@@ -240,6 +247,54 @@ class AccountRepository(private val store: SecureStore) {
         val web = webAuth() ?: return emptyList()
         val r = InnerTube.call("browse", InnerTube.Client.WEB, web) { put("browseId", "FEchannels") }
         return Items.collect(r).items.filterIsInstance<ChannelItem>()
+    }
+
+    /** The account's YouTube watch history, most recent first. */
+    suspend fun watchHistory(limit: Int = 200): List<VideoItem> {
+        val (client, auth) = historyReader() ?: return emptyList()
+        val out = LinkedHashMap<String, VideoItem>()
+        var cont: String? = null
+        for (pageIdx in 0 until 6) {
+            val token = cont
+            val r = InnerTube.call("browse", client, auth) {
+                if (token != null) put("continuation", token) else put("browseId", "FEhistory")
+            }
+            if (pageIdx == 0 && client == InnerTube.Client.WEB && J.bool(J.at(r, "/responseContext/mainAppWebResponseContext/loggedOut")) == true) {
+                throw IOException("YouTube refused the Google session. Sign in again.")
+            }
+            val page = Items.collect(r)
+            for (item in page.items) if (item is VideoItem && item.id.isNotBlank()) out.putIfAbsent(item.id, item)
+            cont = page.continuation?.takeIf { it != token }
+            if (cont == null || out.size >= limit) break
+        }
+        return out.values.take(limit)
+    }
+
+    /**
+     * The account's recent searches (made on the phone, TV or web), most recent first. YouTube
+     * offers them as the suggestions for an empty query when the request is signed in.
+     */
+    suspend fun searchHistory(): List<String> = withContext(Dispatchers.IO) {
+        val tv = tvAuth()
+        val web = if (tv == null) webAuth() else null
+        if (tv == null && web == null) return@withContext emptyList()
+        val hl = java.net.URLEncoder.encode(InnerTube.language, "UTF-8")
+        val gl = java.net.URLEncoder.encode(InnerTube.region, "UTF-8")
+        val req = Request.Builder()
+            .url("https://suggestqueries-clients6.youtube.com/complete/search?client=${if (tv != null) "youtube-lr" else "youtube"}&ds=yt&xhr=t&q=&hl=$hl&gl=$gl")
+            .apply {
+                if (tv != null) header("Authorization", "Bearer ${tv.token}").header("User-Agent", InnerTube.TV_UA)
+                else if (web != null) {
+                    header("Cookie", web.cookies.entries.joinToString("; ") { "${it.key}=${it.value}" })
+                    header("User-Agent", Http.BROWSER_UA)
+                }
+            }
+            .build()
+        val text = Http.client.newCall(req).execute().use { r ->
+            if (!r.isSuccessful) throw IOException("YouTube answered HTTP ${r.code}")
+            r.body.string()
+        }
+        parseSuggestions(text)
     }
 
     // ─────────────── plumbing ───────────────
@@ -275,6 +330,25 @@ class AccountRepository(private val store: SecureStore) {
 
         fun hasLogin(c: Map<String, String>) =
             (c.containsKey("SAPISID") || c.containsKey("__Secure-3PAPISID")) && (c.containsKey("SID") || c.containsKey("__Secure-3PSID"))
+
+        /** The queries of a suggestqueries answer: `["", [["query", 0, …], …], …]`, possibly behind a JSONP wrapper. */
+        internal fun parseSuggestions(text: String): List<String> {
+            val start = text.indexOf('[')
+            val end = text.lastIndexOf(']')
+            if (start < 0 || end <= start) return emptyList()
+            val root = runCatching { InnerTube.parse(text.substring(start, end + 1)) }.getOrNull() as? kotlinx.serialization.json.JsonArray ?: return emptyList()
+            val list = root.getOrNull(1) as? kotlinx.serialization.json.JsonArray ?: return emptyList()
+            val out = LinkedHashSet<String>()
+            for (e in list) {
+                val q = when (e) {
+                    is kotlinx.serialization.json.JsonArray -> (e.getOrNull(0) as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+                    is kotlinx.serialization.json.JsonPrimitive -> e.takeIf { it.isString }?.content
+                    else -> null
+                }?.trim()
+                if (!q.isNullOrEmpty()) out += q
+            }
+            return out.toList()
+        }
 
         /** Pulls a "UC…" channel id out of base64 protobuf browse params. */
         internal fun channelIdFromParams(params: String): String? {

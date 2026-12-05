@@ -2,6 +2,7 @@ package com.streamtube.app.data.innertube
 
 import android.util.Base64
 import com.streamtube.app.data.innertube.J.get
+import com.streamtube.app.data.model.ContentItem
 import com.streamtube.app.data.model.VideoItem
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -147,6 +148,13 @@ object YouTubeWeb {
     }
 
     private fun short(id: String) = VideoItem(id = id, title = "", thumbnail = "https://i.ytimg.com/vi/$id/oar2.jpg", isShort = true)
+
+    /** A watch page's related videos (its "Up next" column): far cheaper than a full video lookup. */
+    suspend fun related(videoId: String): List<ContentItem> {
+        val r = InnerTube.call("next") { put("videoId", videoId) }
+        val column = J.at(r, "/contents/twoColumnWatchNextResults/secondaryResults") ?: return emptyList()
+        return Items.collect(column).items
+    }
 
     /** A channel's Home tab. */
     suspend fun channelHome(channelId: String): ChannelHome {

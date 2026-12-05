@@ -81,8 +81,25 @@ fun LibraryScreen() {
     var creating by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val syncing by c.accountSync.running.collectAsState()
+    var refreshing by remember { mutableStateOf(false) }
+    com.streamtube.app.ui.OnTabReselect(com.streamtube.app.ui.LibraryRoute) { listState.animateScrollToItem(0) }
+    val refresh: () -> Unit = {
+        if (!refreshing) {
+            refreshing = true
+            scope.launch {
+                try {
+                    if (account != null) c.accountSync.sync()
+                    else kotlinx.coroutines.delay(400)
+                } finally { refreshing = false }
+            }
+        }
+    }
+
     HideOnScrollScaffold(header = { MainTopBar() }) { padding ->
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 24.dp)) {
+      com.streamtube.app.ui.components.RefreshBox(refreshing || syncing, refresh, padding.calculateTopPadding(), Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 24.dp)) {
             item(key = "account") { AccountHeader(account) { actions.openAccount() } }
             item(key = "history") {
                 SectionHeader("History", action = "View all", onAction = { actions.openHistory() })
@@ -141,6 +158,7 @@ fun LibraryScreen() {
                 }
             }
         }
+      }
     }
     if (creating) NameDialog("New playlist", "", "Create", onDismiss = { creating = false }) { name ->
         creating = false
