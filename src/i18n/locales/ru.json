@@ -954,5 +954,7 @@
   "Turn off Incognito to like or dislike videos": "Выключите режим инкогнито, чтобы оценивать видео",
   "Turn off Incognito to chat": "Выключите режим инкогнито, чтобы писать в чат",
   "Turn off Incognito to post comments": "Выключите режим инкогнито, чтобы оставлять комментарии",
-  "YouTube blocked anonymous playback for this video. Turn off Incognito to play it with your account.": "YouTube заблокировал анонимное воспроизведение этого видео. Выключите режим инкогнито, чтобы открыть его с вашим аккаунтом."
+  "YouTube blocked anonymous playback for this video. Turn off Incognito to play it with your account.": "YouTube заблокировал анонимное воспроизведение этого видео. Выключите режим инкогнито, чтобы открыть его с вашим аккаунтом.",
+  "Delete downloaded installer after update": "Delete downloaded installer after update",
+  "Frees disk space once the update finishes installing": "Frees disk space once the update finishes installing"
 }

@@ -954,5 +954,7 @@
   "Turn off Incognito to like or dislike videos": "Deaktiviere den Inkognitomodus, um Videos zu bewerten",
   "Turn off Incognito to chat": "Deaktiviere den Inkognitomodus, um zu chatten",
   "Turn off Incognito to post comments": "Deaktiviere den Inkognitomodus, um Kommentare zu schreiben",
-  "YouTube blocked anonymous playback for this video. Turn off Incognito to play it with your account.": "YouTube hat die anonyme Wiedergabe dieses Videos blockiert. Deaktiviere den Inkognitomodus, um es mit deinem Konto abzuspielen."
+  "YouTube blocked anonymous playback for this video. Turn off Incognito to play it with your account.": "YouTube hat die anonyme Wiedergabe dieses Videos blockiert. Deaktiviere den Inkognitomodus, um es mit deinem Konto abzuspielen.",
+  "Delete downloaded installer after update": "Delete downloaded installer after update",
+  "Frees disk space once the update finishes installing": "Frees disk space once the update finishes installing"
 }

@@ -954,5 +954,7 @@
   "Turn off Incognito to like or dislike videos": "動画を評価するにはシークレット モードをオフにしてください",
   "Turn off Incognito to chat": "チャットするにはシークレット モードをオフにしてください",
   "Turn off Incognito to post comments": "コメントを投稿するにはシークレット モードをオフにしてください",
-  "YouTube blocked anonymous playback for this video. Turn off Incognito to play it with your account.": "YouTube によりこの動画の匿名再生がブロックされました。アカウントで再生するにはシークレット モードをオフにしてください。"
+  "YouTube blocked anonymous playback for this video. Turn off Incognito to play it with your account.": "YouTube によりこの動画の匿名再生がブロックされました。アカウントで再生するにはシークレット モードをオフにしてください。",
+  "Delete downloaded installer after update": "Delete downloaded installer after update",
+  "Frees disk space once the update finishes installing": "Frees disk space once the update finishes installing"
 }

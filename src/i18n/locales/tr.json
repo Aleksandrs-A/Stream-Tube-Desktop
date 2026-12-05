@@ -954,5 +954,7 @@
   "Turn off Incognito to like or dislike videos": "Videoları beğenmek veya beğenmemek için gizli modu kapatın",
   "Turn off Incognito to chat": "Sohbete yazmak için gizli modu kapatın",
   "Turn off Incognito to post comments": "Yorum yapmak için gizli modu kapatın",
-  "YouTube blocked anonymous playback for this video. Turn off Incognito to play it with your account.": "YouTube bu video için anonim oynatmayı engelledi. Hesabınızla izlemek için gizli modu kapatın."
+  "YouTube blocked anonymous playback for this video. Turn off Incognito to play it with your account.": "YouTube bu video için anonim oynatmayı engelledi. Hesabınızla izlemek için gizli modu kapatın.",
+  "Delete downloaded installer after update": "Delete downloaded installer after update",
+  "Frees disk space once the update finishes installing": "Frees disk space once the update finishes installing"
 }
