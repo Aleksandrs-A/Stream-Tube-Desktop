@@ -463,7 +463,7 @@ private fun BottomItem(tab: Tab, selected: Boolean, showLabel: Boolean, modifier
 }
 
 // Material motion: fade through between tabs, shared X axis for pushed pages.
-private const val DURATION = 280
+private const val DURATION = 220
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.tabEnter(): EnterTransition =
     fadeIn(tween(DURATION - 70, delayMillis = 70)) + scaleIn(tween(DURATION - 70, delayMillis = 70), initialScale = 0.96f)
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.tabExit(): ExitTransition = fadeOut(tween(90))

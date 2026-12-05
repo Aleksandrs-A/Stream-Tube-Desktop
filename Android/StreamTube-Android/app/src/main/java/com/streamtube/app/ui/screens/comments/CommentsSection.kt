@@ -125,6 +125,7 @@ fun CommentsSection(
     modifier: Modifier = Modifier,
     progress: StateFlow<Progress>? = null,
     onSeek: ((Long) -> Unit)? = null,
+    onSignIn: (() -> Unit)? = null,
 ) {
     val state by ctrl.state.collectAsState()
     val replies by ctrl.replies.collectAsState()
@@ -139,14 +140,15 @@ fun CommentsSection(
     LaunchedEffect(ctrl) { ctrl.load() }
     listState.OnNearEnd { if (state.sort != CommentSort.Timed) ctrl.loadMore() }
 
+    val openSignIn = onSignIn ?: { actions.openAccount() }
     fun startReply(c: WebComment) {
-        if (!state.signedIn) { actions.openAccount(); return }
+        if (!state.signedIn) { openSignIn(); return }
         if (c.replyParams == null) { actions.toast("YouTube doesn't allow replies to this comment"); return }
         draft = Draft.Reply(c); text = if (c.author.startsWith("@")) c.author + " " else ""
     }
     fun startEdit(c: WebComment) { draft = Draft.Edit(c); text = c.text }
     val row = CommentRowActions(
-        onLike = { c -> if (!state.signedIn) actions.openAccount() else ctrl.toggleLike(c) { actions.toast(it) } },
+        onLike = { c -> if (!state.signedIn) openSignIn() else ctrl.toggleLike(c) { actions.toast(it) } },
         onReply = ::startReply,
         onEdit = ::startEdit,
         onDelete = { deleting = it },
@@ -192,7 +194,7 @@ fun CommentsSection(
             draft = draft, text = text, onText = { text = it }, sending = sending,
             signedIn = state.signedIn, canComment = state.canComment || draft !is Draft.New, focus = focus,
             onCancel = { draft = Draft.New; text = "" },
-            onSignIn = { actions.openAccount() },
+            onSignIn = openSignIn,
             onSend = {
                 val body = text.trim()
                 if (body.isEmpty() || sending) return@Composer
@@ -387,6 +389,7 @@ private fun CommentRow(c: WebComment, row: CommentRowActions, small: Boolean = f
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Comment actions", Modifier.size(18.dp)) }
             DropdownMenu(menu, { menu = false }) {
+                DropdownMenuItem({ Text("Reply") }, leadingIcon = { Icon(Icons.Outlined.ChatBubbleOutline, null) }, onClick = { menu = false; row.onReply(c) })
                 if (mine && c.edit != null) DropdownMenuItem({ Text("Edit") }, leadingIcon = { Icon(Icons.Outlined.Edit, null) }, onClick = { menu = false; row.onEdit(c) })
                 if (mine && c.deleteActions.isNotEmpty()) DropdownMenuItem({ Text("Delete") }, leadingIcon = { Icon(Icons.Outlined.Delete, null) }, onClick = { menu = false; row.onDelete(c) })
                 DropdownMenuItem({ Text("Copy text") }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) }, onClick = {

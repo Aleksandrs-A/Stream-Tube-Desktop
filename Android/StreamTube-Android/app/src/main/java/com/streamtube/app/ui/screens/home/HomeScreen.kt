@@ -124,7 +124,10 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
         val s = c.settings.current
         if (s.homeFeed == "subscriptions") {
             val feed = c.db.feed().latest(200)
-            if (feed.isNotEmpty()) return feed.map { it.toVideo(null) }
+            if (feed.isNotEmpty()) {
+                val avatars = c.db.subscriptions().list().associate { it.channelUrl to it.avatar }
+                return feed.map { it.toVideo(avatars[it.channelUrl]) }
+            }
         }
         // Signed in: the account's own recommendations come first, as on YouTube.
         val account = runCatching { c.account.homeFeed()?.items }.getOrNull().orEmpty()
@@ -150,7 +153,8 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
 
     private suspend fun recent(): List<ContentItem> {
         val cutoff = System.currentTimeMillis() - 14L * 86_400_000
-        val fromFeed = c.db.feed().latest(300).filter { it.uploadedAt >= cutoff }.map { it.toVideo(null) }
+        val avatars = c.db.subscriptions().list().associate { it.channelUrl to it.avatar }
+        val fromFeed = c.db.feed().latest(300).filter { it.uploadedAt >= cutoff }.map { it.toVideo(avatars[it.channelUrl]) }
         val fromHome = pager(HomeTab.ForYou).state.value.items.filterIsInstance<VideoItem>().filter { (it.uploadedAt ?: 0) >= cutoff }
         return (fromFeed + fromHome).distinctBy { it.id }.sortedByDescending { it.uploadedAt ?: 0 }
     }

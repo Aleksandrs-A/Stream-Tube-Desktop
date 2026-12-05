@@ -7,7 +7,12 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -186,7 +191,12 @@ private class ShortsPlayer(private val c: AppContainer) {
     var currentId: String? = null
 
     suspend fun load(v: VideoItem): VideoDetails {
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) { currentId = v.id }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+            currentId = v.id
+            player.stop()
+            player.clearMediaItems()
+            player.setPlaybackSpeed(1f)
+        }
         val d = c.youtube.video(v.id)
         if (currentId != v.id) return d
         // ExoPlayer may only be touched on the main thread, whatever thread the fetch resumed on.
@@ -248,7 +258,7 @@ fun ShortsScreen(session: ShortsSession?) {
                     onDispose { shorts.player.removeListener(l) }
                 }
                 VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { items[it].id }) { page ->
-                    ShortPage(items[page], active = pager.settledPage == page, shorts = shorts, onComments = { commentsFor = it })
+                    ShortPage(items[page], active = pager.currentPage == page, shorts = shorts, onComments = { commentsFor = it })
                 }
             }
         }
@@ -270,8 +280,9 @@ private fun ShortPage(video: VideoItem, active: Boolean, shorts: ShortsPlayer, o
     var details by remember { mutableStateOf<VideoDetails?>(c.youtube.cachedDetails(video.id)) }
     var failed by remember { mutableStateOf<String?>(null) }
     var playing by remember { mutableStateOf(true) }
+    var holding by remember { mutableStateOf(false) }
     var tapIcon by remember { mutableStateOf<ImageVector?>(null) }
-    var ready by remember { mutableStateOf(false) }
+    var ready by remember(video.id) { mutableStateOf(false) }
     val votes by produceState<Votes?>(null, video.id, settings.rydEnabled, settings.rydShorts) {
         value = if (settings.rydEnabled && settings.rydShorts) runCatching { c.dislikes.votes(video.id) }.getOrNull() else null
     }
@@ -310,16 +321,42 @@ private fun ShortPage(video: VideoItem, active: Boolean, shorts: ShortsPlayer, o
     LaunchedEffect(tapIcon) { if (tapIcon != null) { delay(600); tapIcon = null } }
 
     Box(
-        Modifier.fillMaxSize().pointerInput(active) {
-            detectTapGestures(onTap = {
-                if (!active) return@detectTapGestures
-                if (shorts.player.isPlaying) { shorts.player.pause(); tapIcon = Icons.Filled.Pause } else { shorts.player.play(); tapIcon = Icons.Filled.PlayArrow }
-            })
+        Modifier.fillMaxSize().pointerInput(active, settings.holdForSpeed, settings.holdSpeed) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                if (!active) return@awaitEachGesture
+                val upBeforeLongPress = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                    waitForUpOrCancellation()
+                }
+                if (upBeforeLongPress != null) {
+                    if (shorts.player.isPlaying) { shorts.player.pause(); tapIcon = Icons.Filled.Pause }
+                    else { shorts.player.play(); tapIcon = Icons.Filled.PlayArrow }
+                } else if (settings.holdForSpeed) {
+                    holding = true
+                    if (!shorts.player.isPlaying) shorts.player.play()
+                    shorts.player.setPlaybackSpeed(settings.holdSpeed)
+                    waitForUpOrCancellation()
+                    shorts.player.setPlaybackSpeed(1f)
+                    holding = false
+                } else {
+                    waitForUpOrCancellation()
+                }
+            }
         }
     ) {
         if (active) VideoSurface(shorts.player, Modifier.fillMaxSize())
-        AnimatedVisibility(!active || !ready, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(!active || !ready, enter = androidx.compose.animation.EnterTransition.None, exit = fadeOut()) {
             AsyncImage("https://i.ytimg.com/vi/${video.id}/oar2.jpg", null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
+        AnimatedVisibility(holding, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 52.dp), enter = fadeIn() + scaleIn(initialScale = 0.9f), exit = fadeOut()) {
+            Row(
+                Modifier.clip(RoundedCornerShape(20.dp)).background(Color.Black.copy(alpha = 0.65f)).padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(Format.speed(settings.holdSpeed), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Icon(Icons.Filled.FastForward, null, tint = Color.White, modifier = Modifier.size(18.dp))
+            }
         }
         AnimatedVisibility(tapIcon != null, Modifier.align(Alignment.Center), enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
             Box(Modifier.size(72.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.4f)), contentAlignment = Alignment.Center) {
@@ -330,7 +367,7 @@ private fun ShortPage(video: VideoItem, active: Boolean, shorts: ShortsPlayer, o
         Box(Modifier.fillMaxWidth().height(260.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)))))
 
         // Right action rail.
-        Column(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Column(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val liked = rating == com.streamtube.app.data.Rating.Liked
             val disliked = rating == com.streamtube.app.data.Rating.Disliked
             RailButton(Icons.Filled.ThumbUp, (details?.likeCount?.takeIf { it >= 0 } ?: votes?.likes)?.takeIf { it >= 0 }?.let { Format.compact(it + if (liked) 1 else 0) } ?: "Like", active = liked) {
@@ -347,10 +384,16 @@ private fun ShortPage(video: VideoItem, active: Boolean, shorts: ShortsPlayer, o
         // Channel and title.
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth(0.8f).padding(start = 14.dp, bottom = 24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val url = details?.channelUrl ?: video.channelUrl
-                Avatar(details?.channelAvatar ?: video.channelAvatar, 34.dp, onClick = { if (url.isNotBlank()) actions.openChannel(url) })
-                Spacer(Modifier.width(10.dp))
-                Text("@" + (details?.channelName ?: video.channelName).replace(" ", ""), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
+                val url = details?.channelUrl?.takeIf { it.isNotBlank() } ?: video.channelUrl
+                val chName = details?.channelName ?: video.channelName
+                Row(
+                    Modifier.weight(1f, fill = false).clip(RoundedCornerShape(8.dp)).clickable(enabled = url.isNotBlank()) { actions.openChannel(url, chName) }.padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Avatar(details?.channelAvatar ?: video.channelAvatar, 34.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text("@" + chName.replace(" ", ""), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 Spacer(Modifier.width(10.dp))
                 details?.let { d ->
                     SubscribeButton(subscribed, {
@@ -391,6 +434,7 @@ private fun ShortSkeleton() {
 
 @Composable
 private fun ShortProgress(player: Player, modifier: Modifier) {
+    var scrubFrac by remember { mutableStateOf<Float?>(null) }
     val frac by produceState(0f, player) {
         while (true) {
             val d = player.duration
@@ -398,8 +442,44 @@ private fun ShortProgress(player: Player, modifier: Modifier) {
             delay(100)
         }
     }
-    Box(modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = 0.25f))) {
-        Box(Modifier.fillMaxWidth(frac.coerceIn(0f, 1f)).height(2.dp).background(MaterialTheme.colorScheme.primary))
+    val shown = scrubFrac ?: frac
+    val barH = if (scrubFrac != null) 5.dp else 2.5.dp
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(22.dp)
+            .pointerInput(player) {
+                detectTapGestures { offset ->
+                    val d = player.duration
+                    if (d != C.TIME_UNSET && d > 0 && size.width > 0) {
+                        val f = (offset.x / size.width).coerceIn(0f, 1f)
+                        player.seekTo((f * d).toLong())
+                    }
+                }
+            }
+            .pointerInput(player) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        if (size.width > 0) scrubFrac = (offset.x / size.width).coerceIn(0f, 1f)
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        if (size.width > 0) scrubFrac = (change.position.x / size.width).coerceIn(0f, 1f)
+                    },
+                    onDragEnd = {
+                        val d = player.duration
+                        val f = scrubFrac
+                        if (f != null && d != C.TIME_UNSET && d > 0) player.seekTo((f * d).toLong())
+                        scrubFrac = null
+                    },
+                    onDragCancel = { scrubFrac = null },
+                )
+            },
+        contentAlignment = Alignment.BottomStart,
+    ) {
+        Box(Modifier.fillMaxWidth().height(barH).background(Color.White.copy(alpha = 0.25f))) {
+            Box(Modifier.fillMaxWidth(shown.coerceIn(0f, 1f)).height(barH).background(MaterialTheme.colorScheme.primary))
+        }
     }
 }
 
@@ -409,11 +489,11 @@ private fun RailButton(icon: ImageVector, label: String, active: Boolean = false
     LaunchedEffect(active) {
         if (active) { pop.animateTo(1.25f, androidx.compose.animation.core.tween(110)); pop.animateTo(1f, androidx.compose.animation.core.spring(androidx.compose.animation.core.Spring.DampingRatioMediumBouncy)) }
     }
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(4.dp)) {
-        Surface(shape = CircleShape, color = if (active) Color.White else Color.Black.copy(alpha = 0.3f), modifier = Modifier.size(48.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }) {
-            Box(contentAlignment = Alignment.Center) { Icon(icon, label, tint = if (active) Color.Black else Color.White, modifier = Modifier.size(26.dp)) }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(3.dp)) {
+        Surface(shape = CircleShape, color = if (active) Color.White else Color.Black.copy(alpha = 0.3f), modifier = Modifier.size(40.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }) {
+            Box(contentAlignment = Alignment.Center) { Icon(icon, label, tint = if (active) Color.Black else Color.White, modifier = Modifier.size(22.dp)) }
         }
-        if (label.isNotEmpty()) Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        if (label.isNotEmpty()) Text(label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -424,11 +504,20 @@ private fun ShortsComments(c: AppContainer, video: VideoItem, onDismiss: () -> U
     val state by ctrl.state.collectAsState()
     val actions = LocalActions.current
     val onLink: (String) -> Unit = { if (!actions.handleLink(it)) actions.openUrl(it) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false),
+    ) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Comments", style = MaterialTheme.typography.titleMedium)
             state.countText?.let { Spacer(Modifier.width(8.dp)); Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        com.streamtube.app.ui.screens.comments.CommentsSection(ctrl, onLink, Modifier.fillMaxHeight(0.85f))
+        com.streamtube.app.ui.screens.comments.CommentsSection(
+            ctrl = ctrl,
+            onLink = onLink,
+            modifier = Modifier.fillMaxHeight(0.95f),
+            onSignIn = { onDismiss(); actions.openAccount() },
+        )
     }
 }

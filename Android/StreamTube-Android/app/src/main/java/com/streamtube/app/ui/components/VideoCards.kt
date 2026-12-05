@@ -156,8 +156,12 @@ fun VideoCard(
         )
         Row(Modifier.padding(start = 12.dp, top = 12.dp)) {
             if (!s.hideChannelAvatars) {
-                Avatar(video.channelAvatar, 36.dp, onClick = video.channelUrl.takeIf { it.isNotBlank() }?.let { { actions.openChannel(it, video.channelName) } })
-                Spacer(Modifier.width(12.dp))
+                val openChannel: (() -> Unit)? = video.channelUrl.takeIf { it.isNotBlank() }?.let { url ->
+                    { actions.openChannel(url, video.channelName) }
+                }
+                Box(Modifier.padding(end = 12.dp)) {
+                    Avatar(video.channelAvatar, 36.dp, onClick = openChannel)
+                }
             }
             Column(Modifier.weight(1f).padding(top = 1.dp)) {
                 Text(

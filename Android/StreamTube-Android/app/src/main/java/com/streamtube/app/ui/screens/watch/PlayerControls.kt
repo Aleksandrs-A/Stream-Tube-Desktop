@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -255,13 +257,18 @@ fun PlayerControls(
         }
 
         // Main controls.
-        val shade by animateFloatAsState(if (visible || scrubMs != null) 1f else 0f, tween(200), label = "shade")
-        if (shade > 0f) {
-            Box(Modifier.fillMaxSize().alpha(shade)) {
+        AnimatedVisibility(
+            visible = visible || scrubMs != null,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(150)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            val fsPad = if (fullscreen) Modifier.displayCutoutPadding().navigationBarsPadding() else Modifier
+            Box(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
                 // Top row
                 Row(
-                    Modifier.fillMaxWidth().align(Alignment.TopStart).padding(horizontal = 4.dp, vertical = if (fullscreen) 12.dp else 2.dp),
+                    fsPad.fillMaxWidth().align(Alignment.TopStart).padding(horizontal = 4.dp, vertical = if (fullscreen) 12.dp else 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = { if (fullscreen) onToggleFullscreen() else onCollapse() }) {
@@ -309,31 +316,32 @@ fun PlayerControls(
                     CircleButton(Icons.Filled.SkipNext, "Next", 44.dp, enabled = state.hasNext) { manager.next(); interaction++ }
                 }
 
-                // Bottom row: time, chapter, fullscreen
-                Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = if (fullscreen) 22.dp else 10.dp)) {
+                // Bottom row: time, chapter, fullscreen (fullscreen icon pinned to the right)
+                Column(fsPad.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = if (fullscreen) 16.dp else 10.dp)) {
                     Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val live = state.current?.isLive == true
-                        if (live) {
-                            Box(Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0xFFCC0000)).padding(horizontal = 6.dp, vertical = 2.dp)) {
-                                Text("LIVE", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                            val live = state.current?.isLive == true
+                            if (live) {
+                                Box(Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0xFFCC0000)).padding(horizontal = 6.dp, vertical = 2.dp)) {
+                                    Text("LIVE", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            } else {
+                                Text(
+                                    Format.position(scrubMs ?: progress.positionMs) + " / " + Format.position(progress.durationMs),
+                                    color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                                )
                             }
-                        } else {
-                            Text(
-                                Format.position(scrubMs ?: progress.positionMs) + " / " + Format.position(progress.durationMs),
-                                color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                            )
-                        }
-                        val chapters = state.details?.chapters.orEmpty()
-                        val chapter = chapters.lastOrNull { it.startSec * 1000 <= progress.positionMs }
-                        if (chapter != null && !settings.hideChapters) {
-                            Text("  •  ", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
-                            Row(Modifier.weight(1f, fill = false).clip(RoundedCornerShape(6.dp)).clickable { onOpenChapters() }, verticalAlignment = Alignment.CenterVertically) {
-                                Text(chapter.title, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
-                                Icon(Icons.Rounded.ChevronRight, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            val chapters = state.details?.chapters.orEmpty()
+                            val chapter = chapters.lastOrNull { it.startSec * 1000 <= progress.positionMs }
+                            if (chapter != null && !settings.hideChapters) {
+                                Text("  •  ", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+                                Row(Modifier.weight(1f, fill = false).clip(RoundedCornerShape(6.dp)).clickable { onOpenChapters() }, verticalAlignment = Alignment.CenterVertically) {
+                                    Text(chapter.title, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
+                                    Icon(Icons.Rounded.ChevronRight, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                }
                             }
                         }
-                        Spacer(Modifier.weight(1f))
-                        IconButton(onClick = onToggleFullscreen) {
+                        IconButton(onClick = { interaction++; onToggleFullscreen() }) {
                             Icon(if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen, "Fullscreen", tint = Color.White, modifier = Modifier.size(28.dp))
                         }
                     }

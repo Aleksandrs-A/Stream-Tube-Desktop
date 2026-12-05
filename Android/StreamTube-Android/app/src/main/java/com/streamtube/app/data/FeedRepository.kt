@@ -67,9 +67,10 @@ class FeedRepository(
         val related = seeds.map { seed ->
             async { runCatching { yt.video(seed.videoId).related }.getOrDefault(emptyList()) }
         }.awaitAll()
+        val avatars = db.subscriptions().list().associate { it.channelUrl to it.avatar }
         val fresh = db.feed().latest(60)
             .filter { it.uploadedAt > System.currentTimeMillis() - 14L * 86_400_000 }
-            .map { it.toVideo(null) }
+            .map { it.toVideo(avatars[it.channelUrl]) }
         val pools = (related + listOf(fresh)).map { it.filterIsInstance<VideoItem>().filter { v -> v.id !in watched }.toMutableList() }
         val out = LinkedHashMap<String, ContentItem>()
         var progressed = true

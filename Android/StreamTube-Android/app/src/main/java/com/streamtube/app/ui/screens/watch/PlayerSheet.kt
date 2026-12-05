@@ -124,7 +124,7 @@ class SheetProgress(initial: Float) {
 
     suspend fun animateTo(target: Float, velocity: Float = 0f) = mutex.mutate {
         targetValue = target
-        androidx.compose.animation.core.animate(value, target, velocity, spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)) { v, _ -> value = v }
+        androidx.compose.animation.core.animate(value, target, velocity, spring(dampingRatio = 0.88f, stiffness = 900f)) { v, _ -> value = v }
     }
 }
 
@@ -236,15 +236,15 @@ fun PlayerSheet(
             // Details below the video (or beside it on wide screens).
             if (p > 0.01f && !sheet.fullscreen) {
                 if (wide) {
-                    Box(Modifier.offset(x = videoWExpanded).width(fullW - videoWExpanded).fillMaxHeight().padding(top = topPad).alpha(detailAlpha)) {
+                    Box(Modifier.offset(x = videoWExpanded).width(fullW - videoWExpanded).fillMaxHeight().padding(top = topPad).graphicsLayer { alpha = detailAlpha }) {
                         WatchDetails(manager, state, vm, onPanel = { sheet.panel = it }, onDownload = onDownload, onSave = onSave)
                     }
-                    Box(Modifier.offset(y = topPad + videoH).width(videoWExpanded).height(fullH - topPad - videoH).alpha(detailAlpha)) {
+                    Box(Modifier.offset(y = topPad + videoH).width(videoWExpanded).height(fullH - topPad - videoH).graphicsLayer { alpha = detailAlpha }) {
                         val panel = sheet.panel ?: if (settings.hideComments) null else WatchPanel.Comments
                         if (panel != null) PanelContent(panel, manager, state, vm, onLink, closable = sheet.panel != null) { sheet.panel = null }
                     }
                 } else {
-                    Box(Modifier.offset(y = topPad + videoH).fillMaxWidth().height(fullH - topPad - videoH).alpha(detailAlpha)) {
+                    Box(Modifier.offset(y = topPad + videoH).fillMaxWidth().height(fullH - topPad - videoH).graphicsLayer { alpha = detailAlpha }) {
                         WatchDetails(manager, state, vm, onPanel = { sheet.panel = it }, onDownload = onDownload, onSave = onSave)
                         AnimatedVisibility(
                             sheet.panel != null, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut(),
@@ -258,7 +258,7 @@ fun PlayerSheet(
 
             // Video.
             Box(
-                Modifier.offset(y = topPad).size(videoW, videoH)
+                (if (sheet.fullscreen) Modifier.fillMaxSize() else Modifier.offset(y = topPad).size(videoW, videoH))
                     .graphicsLayer {
                         val k = 1f + 0.06f * sheet.pullUp
                         scaleX = k; scaleY = k

@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class CommentSort(val label: String) { Top("Top"), Newest("Newest"), Timed("Timed") }
+enum class CommentSort(val label: String) { Top("Top"), Timed("Timed"), Newest("Newest") }
 
 @Immutable
 data class CommentsUi(
