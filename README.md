@@ -231,11 +231,25 @@ and each file has a signed build provenance attestation that ties it to the work
 run that built it. With the [GitHub CLI](https://cli.github.com):
 
 ```sh
-gh attestation verify StreamTube-1.0.4-setup.exe --repo Avaneesh-Inamdar/Stream-Tube-Desktop
+gh attestation verify StreamTube-1.0.5-setup.exe --repo Avaneesh-Inamdar/Stream-Tube-Desktop
 ```
 
 Check a download against those before running it. The in-app updater also checks
 the installer's SHA-256 before running it.
+
+## Stream Tube for Android
+
+The `Android/StreamTube-Android/` directory contains the native Android app (version `1.0.0`), built with **Kotlin**, **Jetpack Compose (Material 3 + Material You)**, **Media3 (ExoPlayer)**, **Room**, and **NewPipeExtractor**.
+
+**Android features**
+- **Ad-free playback**: DASH/HLS/progressive streams up to 4K, codec selection (AV1, VP9, H.264), audio-only mode, playback speed (with per-channel memory), chapters, seek-bar preview thumbnails, and customizable captions
+- **Background & Picture-in-Picture**: smooth PiP with source-rect transition and media controls, lock-screen / system-tray `MediaSessionService` controls, and automatic video-track suspension in the background to save battery
+- **Gestures**: double-tap to seek, press-and-hold for 2x speed, swipe for brightness/volume, and swipe down to exit fullscreen
+- **Shorts**: dedicated vertical Shorts player with auto-advance, or open Shorts in the regular player
+- **SponsorBlock, Return YouTube Dislike & DeArrow**: full per-category SponsorBlock skipping, RYD dislike counts, and DeArrow community titles/thumbnails
+- **Offline downloads**: background downloads via WorkManager (MP4 or M4A audio) to app storage or `Download/Stream Tube`
+- **Your data stays local**: Room SQLite database for subscriptions, watch history, search history, and playlists; import/export via Google Takeout CSV, NewPipe JSON, FreeTube, OPML, or full JSON backup
+- **Privacy & security**: HTTPS-only (`usesCleartextTraffic="false"` with system CA trust only), optional IPv4-only / HTTP / SOCKS5 proxy, Android Keystore-backed token storage, and an **in-app APK updater** that verifies SHA-256 checksums before launching Android's native installer and optionally deletes the downloaded APK afterwards
 
 ## Building
 
@@ -263,7 +277,7 @@ else, copy `libmpv-2.dll` next to it.
 To build the installer, install [Inno Setup 6](https://jrsoftware.org/isinfo.php) and run:
 
 ```powershell
-ISCC.exe /DAppVersion=1.0.4 installer\streamtube.iss
+ISCC.exe /DAppVersion=1.0.5 installer\streamtube.iss
 ```
 
 It lands in `dist\`. On Linux, install the packages listed in
