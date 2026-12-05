@@ -104,6 +104,7 @@ import com.streamtube.app.ui.components.StateMessage
 import com.streamtube.app.ui.components.SubscribeButton
 import com.streamtube.app.ui.screens.watch.VideoSurface
 import com.streamtube.app.util.Format
+import com.streamtube.app.util.speed
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -323,21 +324,28 @@ private fun ShortPage(video: VideoItem, active: Boolean, shorts: ShortsPlayer, o
     Box(
         Modifier.fillMaxSize().pointerInput(active, settings.holdForSpeed, settings.holdSpeed) {
             awaitEachGesture {
-                awaitFirstDown(requireUnconsumed = false)
+                val down = awaitFirstDown(requireUnconsumed = true)
                 if (!active) return@awaitEachGesture
-                val upBeforeLongPress = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                val startTime = android.os.SystemClock.uptimeMillis()
+                val upOrCancel = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                     waitForUpOrCancellation()
                 }
-                if (upBeforeLongPress != null) {
+                if (upOrCancel != null) {
                     if (shorts.player.isPlaying) { shorts.player.pause(); tapIcon = Icons.Filled.Pause }
                     else { shorts.player.play(); tapIcon = Icons.Filled.PlayArrow }
-                } else if (settings.holdForSpeed) {
+                } else if (settings.holdForSpeed &&
+                    android.os.SystemClock.uptimeMillis() - startTime >= viewConfiguration.longPressTimeoutMillis - 20L &&
+                    currentEvent.changes.any { it.id == down.id && it.pressed && !it.isConsumed }
+                ) {
                     holding = true
-                    if (!shorts.player.isPlaying) shorts.player.play()
-                    shorts.player.setPlaybackSpeed(settings.holdSpeed)
-                    waitForUpOrCancellation()
-                    shorts.player.setPlaybackSpeed(1f)
-                    holding = false
+                    try {
+                        if (!shorts.player.isPlaying) shorts.player.play()
+                        shorts.player.setPlaybackSpeed(settings.holdSpeed)
+                        waitForUpOrCancellation()
+                    } finally {
+                        shorts.player.setPlaybackSpeed(1f)
+                        holding = false
+                    }
                 } else {
                     waitForUpOrCancellation()
                 }

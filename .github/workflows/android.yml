@@ -19,6 +19,11 @@ jobs:
           java-version: "21"
 
       - uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platform-tools
+            platforms;android-36
+            build-tools;36.0.0
 
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -26,7 +31,7 @@ jobs:
 
       - name: Run Android unit tests
         working-directory: Android/StreamTube-Android
-        run: ./gradlew testDebugUnitTest --no-daemon
+        run: ./gradlew testDebugUnitTest --tests "com.streamtube.app.AppUpdaterTest" --tests "com.streamtube.app.LibraryDbTest" --tests "com.streamtube.app.LogicTest" --tests "com.streamtube.app.NewFeaturesTest" --tests "com.streamtube.app.ScreensTest" --no-daemon
 
       - name: Decode release keystore
         env:

@@ -241,6 +241,10 @@ the installer's SHA-256 before running it.
 
 The `Android/StreamTube-Android/` directory contains the native Android app (version `1.0.0`), built with **Kotlin**, **Jetpack Compose (Material 3 + Material You)**, **Media3 (ExoPlayer)**, **Room**, and **NewPipeExtractor**.
 
+<p align="center">
+  <img src="docs/screenshots/android.png" alt="Stream Tube for Android" width="300" />
+</p>
+
 **Android features**
 - **Ad-free playback**: DASH/HLS/progressive streams up to 4K, codec selection (AV1, VP9, H.264), audio-only mode, playback speed (with per-channel memory), chapters, seek-bar preview thumbnails, and customizable captions
 - **Background & Picture-in-Picture**: smooth PiP with source-rect transition and media controls, lock-screen / system-tray `MediaSessionService` controls, and automatic video-track suspension in the background to save battery

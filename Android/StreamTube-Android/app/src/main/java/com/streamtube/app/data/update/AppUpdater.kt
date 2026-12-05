@@ -268,7 +268,8 @@ class AppUpdater(
         private val ALLOWED_REPOS = listOf(REPO, "StreamTubeProject/Stream-Tube-Desktop")
 
         internal fun extractApkVersion(fileName: String): String? {
-            val m = Regex("""(\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?)""").find(fileName)
+            val stem = fileName.removeSuffix(".apk").removeSuffix(".APK")
+            val m = Regex("""(\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?)""").find(stem)
             return m?.groupValues?.getOrNull(1)
         }
 

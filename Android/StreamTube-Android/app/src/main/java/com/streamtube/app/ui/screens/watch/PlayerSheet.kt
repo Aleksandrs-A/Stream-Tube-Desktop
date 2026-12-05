@@ -183,6 +183,7 @@ fun PlayerSheet(
         val miniAlpha = (1f - p * 4f).coerceIn(0f, 1f)
         val detailAlpha = ((p - 0.4f) / 0.6f).coerceIn(0f, 1f)
 
+        var isDragging by remember { mutableStateOf(false) }
         val pullRangePx = with(density) { 160.dp.toPx() }
         val dismissRangePx = with(density) { 64.dp.toPx() }
         val drag = rememberDraggableState { delta ->
@@ -198,31 +199,37 @@ fun PlayerSheet(
         }
         val dragModifier = if (sheet.fullscreen) Modifier else Modifier.draggable(
             drag, Orientation.Vertical,
-            onDragStarted = { sheet.progress.stop() },
+            onDragStarted = {
+                isDragging = true
+                scope.launch { sheet.progress.stop() }
+            },
             onDragStopped = { velocity ->
-                val pulled = sheet.pullUp
-                if (pulled > 0f) {
-                    if (pulled > 0.35f || velocity < -2500f) sheet.fullscreen = true
-                    androidx.compose.animation.core.animate(pulled, 0f, animationSpec = spring(stiffness = Spring.StiffnessMedium)) { v, _ -> sheet.pullUp = v }
-                    return@draggable
+                isDragging = false
+                scope.launch {
+                    val pulled = sheet.pullUp
+                    if (pulled > 0f) {
+                        if (pulled > 0.35f || velocity < -2500f) sheet.fullscreen = true
+                        androidx.compose.animation.core.animate(pulled, 0f, animationSpec = spring(stiffness = Spring.StiffnessMedium)) { v, _ -> sheet.pullUp = v }
+                        return@launch
+                    }
+                    val dismissed = sheet.dismiss
+                    if (dismissed > 0f) {
+                        if (dismissed > 0.5f || velocity > 1500f) {
+                            androidx.compose.animation.core.animate(dismissed, 1f) { x, _ -> sheet.dismiss = x }
+                            manager.stop(); onClosed()
+                            sheet.dismiss = 0f
+                        } else androidx.compose.animation.core.animate(dismissed, 0f, animationSpec = spring(stiffness = Spring.StiffnessMedium)) { x, _ -> sheet.dismiss = x }
+                        return@launch
+                    }
+                    val v = -velocity / rangePx
+                    val target = when {
+                        velocity > 1200f -> 0f
+                        velocity < -1200f -> 1f
+                        sheet.progress.value > 0.5f -> 1f
+                        else -> 0f
+                    }
+                    if (target == 1f) sheet.expand(v) else sheet.collapse(v)
                 }
-                val dismissed = sheet.dismiss
-                if (dismissed > 0f) {
-                    if (dismissed > 0.5f || velocity > 1500f) {
-                        androidx.compose.animation.core.animate(dismissed, 1f) { x, _ -> sheet.dismiss = x }
-                        manager.stop(); onClosed()
-                        sheet.dismiss = 0f
-                    } else androidx.compose.animation.core.animate(dismissed, 0f, animationSpec = spring(stiffness = Spring.StiffnessMedium)) { x, _ -> sheet.dismiss = x }
-                    return@draggable
-                }
-                val v = -velocity / rangePx
-                val target = when {
-                    velocity > 1200f -> 0f
-                    velocity < -1200f -> 1f
-                    sheet.progress.value > 0.5f -> 1f
-                    else -> 0f
-                }
-                if (target == 1f) sheet.expand(v) else sheet.collapse(v)
             },
         )
 
@@ -303,12 +310,12 @@ fun PlayerSheet(
             }
 
             // Mini player row.
-            if (miniAlpha > 0f) {
+            if (miniAlpha > 0f || isDragging) {
                 val branding = rememberBranding(current)
                 val progress by manager.progress.collectAsState()
                 Box(Modifier.fillMaxWidth().height(miniH).alpha(miniAlpha)) {
                     Row(
-                        Modifier.fillMaxSize().padding(start = miniW).then(dragModifier).clickable { scope.launch { sheet.expand() } },
+                        Modifier.fillMaxSize().padding(start = miniW).then(dragModifier).clickable(enabled = p < 0.1f) { scope.launch { sheet.expand() } },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
