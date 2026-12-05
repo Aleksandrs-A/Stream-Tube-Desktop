@@ -82,6 +82,13 @@ fun LibraryScreen() {
     val scope = rememberCoroutineScope()
 
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    // The rows reorder as things are watched and saved: show them from their start, like YouTube.
+    val historyRow = androidx.compose.foundation.lazy.rememberLazyListState()
+    val playlistRow = androidx.compose.foundation.lazy.rememberLazyListState()
+    val historyHead = history?.firstOrNull()?.videoId
+    androidx.compose.runtime.LaunchedEffect(historyHead) { historyRow.scrollToItem(0) }
+    val playlistOrder = playlists.map { it.id }
+    androidx.compose.runtime.LaunchedEffect(playlistOrder) { playlistRow.scrollToItem(0) }
     val syncing by c.accountSync.running.collectAsState()
     var refreshing by remember { mutableStateOf(false) }
     com.streamtube.app.ui.OnTabReselect(com.streamtube.app.ui.LibraryRoute) { listState.animateScrollToItem(0) }
@@ -111,7 +118,7 @@ fun LibraryScreen() {
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                     )
-                    else -> LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    else -> LazyRow(state = historyRow, contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(list, key = { it.videoId }) { h ->
                             val v = h.toVideo()
                             Column(
@@ -140,7 +147,7 @@ fun LibraryScreen() {
                 SectionHeader("Playlists", action = "New", onAction = { creating = true })
             }
             item(key = "playlists") {
-                LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LazyRow(state = playlistRow, contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(playlists, key = { "l" + it.id }) { p -> LocalPlaylistTile(p) { actions.openLocalPlaylist(p.id) } }
                     items(saved, key = { "s" + it.url }) { p -> SavedPlaylistTile(p) { actions.openPlaylist(p.url) } }
                     item(key = "new") { NewPlaylistTile { creating = true } }
