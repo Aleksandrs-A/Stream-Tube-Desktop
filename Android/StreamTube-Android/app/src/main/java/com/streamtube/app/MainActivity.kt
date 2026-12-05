@@ -57,11 +57,17 @@ class MainActivity : ComponentActivity(), ActivityHooks {
             StreamTubeRoot(container, this, links, openPlayer, openDownloads)
         }
         container.player.player.addListener(object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) = updatePipParams()
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                updatePipParams()
+                updateKeepScreenOn()
+            }
             override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) = updatePipParams()
         })
         lifecycleScope.launch {
-            container.player.state.collect { updatePipParams() }
+            container.player.state.collect {
+                updatePipParams()
+                updateKeepScreenOn()
+            }
         }
         val filter = IntentFilter(ACTION_PIP)
         ContextCompat.registerReceiver(this, pipReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -168,6 +174,13 @@ class MainActivity : ComponentActivity(), ActivityHooks {
         return RemoteAction(Icon.createWithResource(this, icon), title, title, pi)
     }
 
+    private fun updateKeepScreenOn() {
+        val st = container.player.state.value
+        val keepOn = container.player.player.isPlaying && (!st.audioOnly || pip)
+        if (keepOn) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
     private fun updatePipParams() {
         runCatching { setPictureInPictureParams(pipParams()) }
     }
@@ -183,6 +196,7 @@ class MainActivity : ComponentActivity(), ActivityHooks {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         pip = isInPictureInPictureMode
         container.player.inPictureInPicture = isInPictureInPictureMode
+        updateKeepScreenOn()
     }
 
     private val pipReceiver = object : BroadcastReceiver() {

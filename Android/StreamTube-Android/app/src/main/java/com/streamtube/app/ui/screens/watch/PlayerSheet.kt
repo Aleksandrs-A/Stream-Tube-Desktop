@@ -265,7 +265,6 @@ fun PlayerSheet(
                         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
                     }
                     .background(Color.Black).then(dragModifier)
-                    .then(if (p < 0.05f) Modifier.clickable { scope.launch { sheet.expand() } } else Modifier)
             ) {
                 if (state.audioOnly || state.details == null && state.loading) {
                     coil3.compose.AsyncImage(
@@ -274,16 +273,21 @@ fun PlayerSheet(
                     )
                 }
                 if (!state.audioOnly) {
-                    VideoSurface(
-                        manager.player,
-                        Modifier.fillMaxSize().onGloballyPositioned { coords ->
-                            val b = coords.boundsInWindow()
-                            onPipRectChanged(android.graphics.Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt()))
-                        },
-                        zoom = zoom,
-                        captionScale = settings.captionScale, captionBackground = settings.captionBackground,
-                        showCaptions = p > 0.5f,
-                    )
+                    androidx.compose.runtime.key(manager.player) {
+                        VideoSurface(
+                            manager.player,
+                            Modifier.fillMaxSize().onGloballyPositioned { coords ->
+                                val b = coords.boundsInWindow()
+                                onPipRectChanged(android.graphics.Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt()))
+                            },
+                            zoom = zoom,
+                            captionScale = settings.captionScale, captionBackground = settings.captionBackground,
+                            showCaptions = p > 0.5f,
+                        )
+                    }
+                }
+                if (p < 0.05f) {
+                    Box(Modifier.fillMaxSize().clickable { scope.launch { sheet.expand() } })
                 }
                 if (p > 0.6f) {
                     PlayerControls(
