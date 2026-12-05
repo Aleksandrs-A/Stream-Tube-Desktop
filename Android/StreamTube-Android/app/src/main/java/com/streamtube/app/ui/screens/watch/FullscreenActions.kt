@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Comment
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
@@ -40,7 +41,7 @@ import com.streamtube.app.util.Format
 
 /** The row under the fullscreen seek bar, like YouTube's: like, dislike, comments, save, share. */
 @Composable
-fun FullscreenActions(vm: WatchViewModel, state: PlayerState, onComments: () -> Unit, onSave: () -> Unit) {
+fun FullscreenActions(vm: WatchViewModel, state: PlayerState, onComments: () -> Unit, onSave: () -> Unit, onMore: () -> Unit = {}) {
     val actions = LocalActions.current
     val settings = LocalSettings.current
     val rating by vm.rating.collectAsState()
@@ -63,6 +64,9 @@ fun FullscreenActions(vm: WatchViewModel, state: PlayerState, onComments: () -> 
         }
         FsButton(Icons.AutoMirrored.Outlined.PlaylistAdd, "Save", onSave)
         state.current?.let { v -> FsButton(Icons.Outlined.Share, "Share") { actions.share(v.title, v.url) } }
+        if (state.details?.related?.any { it is com.streamtube.app.data.model.VideoItem } == true) {
+            FsButton(Icons.Filled.KeyboardArrowUp, "More videos", onMore)
+        }
     }
 }
 

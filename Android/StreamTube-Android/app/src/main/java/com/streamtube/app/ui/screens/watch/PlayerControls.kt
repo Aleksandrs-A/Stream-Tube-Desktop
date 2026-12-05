@@ -72,11 +72,15 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
@@ -94,6 +98,7 @@ import com.streamtube.app.ui.LocalSettings
 import com.streamtube.app.util.Format
 import com.streamtube.app.util.speed
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private enum class SeekSide { Back, Forward }
@@ -114,7 +119,12 @@ fun PlayerControls(
     modifier: Modifier = Modifier,
     /** Like, dislike, comments, save and share, under the seek bar in fullscreen (as on YouTube). */
     fullscreenActions: (@Composable () -> Unit)? = null,
+    /** Fullscreen: swiping up on the video shows More videos. */
+    onSwipeUp: () -> Unit = {},
 ) {
+    val appActions = com.streamtube.app.ui.LocalActions.current
+    val container = com.streamtube.app.ui.LocalContainer.current
+    val uiScope = rememberCoroutineScope()
     val settings = LocalSettings.current
     val progress by manager.progress.collectAsState()
     val context = LocalContext.current
@@ -199,8 +209,7 @@ fun PlayerControls(
                                 mode = when {
                                     o.x < widthPx * 0.33f && settings.swipeBrightness -> 1
                                     o.x > widthPx * 0.67f && settings.swipeVolume -> 2
-                                    settings.swipeToDismissFullscreen -> 3
-                                    else -> 0
+                                    else -> 3
                                 }
                                 value = when (mode) {
                                     1 -> currentBrightness(context)
@@ -209,7 +218,8 @@ fun PlayerControls(
                                 }
                             },
                             onDragEnd = {
-                                if (mode == 3 && value > 0.18f) onToggleFullscreen()
+                                if (mode == 3 && value > 0.18f && settings.swipeToDismissFullscreen) onToggleFullscreen()
+                                if (mode == 3 && value < -0.12f) onSwipeUp()
                                 swipe = null; mode = 0
                             },
                             onDragCancel = { swipe = null; mode = 0 },
@@ -282,14 +292,38 @@ fun PlayerControls(
                             Text(state.current?.channelName.orEmpty(), color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall, maxLines = 1)
                         }
                     } else Spacer(Modifier.weight(1f))
-                    if (state.captions.isNotEmpty()) {
-                        IconButton(onClick = {
-                            interaction++
-                            if (state.selectedCaption != null) manager.selectCaption(null)
-                            else manager.selectCaption(state.captions.firstOrNull { it.language?.startsWith(java.util.Locale.getDefault().language) == true }?.id ?: state.captions.first().id)
-                        }) {
-                            Icon(if (state.selectedCaption != null) Icons.Filled.ClosedCaption else Icons.Outlined.ClosedCaptionOff, "Captions", tint = Color.White)
+                    // Autoplay switch, captions and settings: the top-right of YouTube's player.
+                    if (state.current?.isLive != true) {
+                        androidx.compose.material3.Switch(
+                            checked = settings.autoplayNext,
+                            onCheckedChange = { on ->
+                                interaction++
+                                uiScope.launch { container.settings.set(com.streamtube.app.data.prefs.K.autoplayNext, on) }
+                                appActions.toast(if (on) "Autoplay is on" else "Autoplay is off")
+                            },
+                            thumbContent = {
+                                Icon(if (settings.autoplayNext) Icons.Filled.PlayArrow else Icons.Filled.Pause, null, Modifier.size(14.dp))
+                            },
+                            colors = androidx.compose.material3.SwitchDefaults.colors(
+                                checkedTrackColor = Color.White.copy(alpha = 0.5f), checkedThumbColor = Color.White, checkedIconColor = Color.Black,
+                                uncheckedTrackColor = Color.White.copy(alpha = 0.2f), uncheckedThumbColor = Color.White.copy(alpha = 0.9f),
+                                uncheckedIconColor = Color.Black, uncheckedBorderColor = Color.Transparent,
+                            ),
+                            modifier = Modifier.scale(0.72f).semantics { contentDescription = "Autoplay" },
+                        )
+                    }
+                    IconButton(onClick = {
+                        interaction++
+                        when {
+                            state.captions.isEmpty() -> appActions.toast("Captions aren't available for this video")
+                            state.selectedCaption != null -> manager.selectCaption(null)
+                            else -> manager.selectCaption(state.captions.firstOrNull { it.language?.startsWith(java.util.Locale.getDefault().language) == true }?.id ?: state.captions.first().id)
                         }
+                    }) {
+                        Icon(
+                            if (state.selectedCaption != null) Icons.Filled.ClosedCaption else Icons.Outlined.ClosedCaptionOff, "Captions",
+                            tint = Color.White.copy(alpha = if (state.captions.isEmpty()) 0.5f else 1f),
+                        )
                     }
                     IconButton(onClick = { interaction++; onOpenSettings() }) { Icon(Icons.Filled.Settings, "Settings", tint = Color.White) }
                 }

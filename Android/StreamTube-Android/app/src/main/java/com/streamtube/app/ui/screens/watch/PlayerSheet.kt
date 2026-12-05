@@ -271,6 +271,12 @@ fun PlayerSheet(
             }
 
             // Video.
+            // In fullscreen a side panel (comments, chapters, chat) takes the right of the screen and the
+            // picture moves into the space left of it, whole, like YouTube's.
+            val panelW = (fullW * 0.42f).coerceIn(300.dp, 440.dp)
+            val sideW by androidx.compose.animation.core.animateDpAsState(if (sheet.fullscreen && sheet.panel != null) panelW else 0.dp, label = "sidePanel")
+            var moreVideos by remember { mutableStateOf(false) }
+            LaunchedEffect(sheet.fullscreen, current.id) { moreVideos = false }
             Box(
                 (if (sheet.fullscreen) Modifier.fillMaxSize() else Modifier.offset(y = topPad).size(videoW, videoH))
                     .graphicsLayer {
@@ -280,45 +286,65 @@ fun PlayerSheet(
                     }
                     .background(Color.Black).then(dragModifier)
             ) {
-                if (state.audioOnly || state.details == null && state.loading) {
-                    coil3.compose.AsyncImage(
-                        model = current.thumbnail, contentDescription = null,
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                if (!state.audioOnly) {
-                    androidx.compose.runtime.key(manager.player) {
-                        VideoSurface(
-                            manager.player,
-                            Modifier.fillMaxSize().onGloballyPositioned { coords ->
-                                val b = coords.boundsInWindow()
-                                onPipRectChanged(android.graphics.Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt()))
-                            },
-                            zoom = zoom,
-                            captionScale = settings.captionScale, captionBackground = settings.captionBackground,
-                            showCaptions = p > 0.5f,
+                Box(Modifier.fillMaxSize().padding(end = sideW)) {
+                    if (state.audioOnly || state.details == null && state.loading) {
+                        coil3.compose.AsyncImage(
+                            model = current.thumbnail, contentDescription = null,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),
                         )
                     }
-                }
-                if (p < 0.05f) {
-                    Box(Modifier.fillMaxSize().clickable { scope.launch { sheet.expand() } })
-                }
-                if (p > 0.6f) {
-                    PlayerControls(
-                        manager, state, sheet.fullscreen,
-                        onToggleFullscreen = { sheet.fullscreen = !sheet.fullscreen },
-                        onCollapse = { scope.launch { sheet.collapse() } },
-                        onOpenSettings = { showSettings = true },
-                        onOpenChapters = { sheet.panel = WatchPanel.Chapters },
-                        fullscreenActions = {
-                            FullscreenActions(
-                                vm, state,
-                                onComments = { sheet.panel = if (state.details?.isLive == true) WatchPanel.LiveChat else WatchPanel.Comments },
-                                onSave = onSave,
+                    if (!state.audioOnly) {
+                        androidx.compose.runtime.key(manager.player) {
+                            VideoSurface(
+                                manager.player,
+                                Modifier.fillMaxSize().onGloballyPositioned { coords ->
+                                    val b = coords.boundsInWindow()
+                                    onPipRectChanged(android.graphics.Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt()))
+                                },
+                                zoom = zoom,
+                                captionScale = settings.captionScale, captionBackground = settings.captionBackground,
+                                showCaptions = p > 0.5f,
                             )
-                        },
-                        modifier = Modifier.alpha(((p - 0.6f) / 0.4f).coerceIn(0f, 1f)),
+                        }
+                    }
+                    if (p < 0.05f) {
+                        Box(Modifier.fillMaxSize().clickable { scope.launch { sheet.expand() } })
+                    }
+                    if (p > 0.6f) {
+                        PlayerControls(
+                            manager, state, sheet.fullscreen,
+                            onToggleFullscreen = { sheet.fullscreen = !sheet.fullscreen },
+                            onCollapse = { scope.launch { sheet.collapse() } },
+                            onOpenSettings = { showSettings = true },
+                            onOpenChapters = { sheet.panel = WatchPanel.Chapters },
+                            onSwipeUp = { if (state.details?.related?.any { it is com.streamtube.app.data.model.VideoItem } == true) moreVideos = true },
+                            fullscreenActions = {
+                                FullscreenActions(
+                                    vm, state,
+                                    onComments = { sheet.panel = if (state.details?.isLive == true) WatchPanel.LiveChat else WatchPanel.Comments },
+                                    onSave = onSave,
+                                    onMore = { moreVideos = true },
+                                )
+                            },
+                            modifier = Modifier.alpha(((p - 0.6f) / 0.4f).coerceIn(0f, 1f)),
+                        )
+                    }
+                    val appActions = com.streamtube.app.ui.LocalActions.current
+                    val cards by vm.endScreen.collectAsState()
+                    val pos by manager.progress.collectAsState()
+                    if (p > 0.6f && cards.isNotEmpty() && !moreVideos) EndScreenOverlay(
+                        cards, pos.positionMs, state.aspectRatio,
+                        onOpen = { card -> card.open(manager, appActions) { sheet.fullscreen = false } },
                     )
+                    if (p > 0.6f) UpNextOverlay(state, manager, sheet.fullscreen)
+                    androidx.compose.animation.AnimatedVisibility(
+                        sheet.fullscreen && moreVideos, Modifier.align(Alignment.BottomCenter),
+                        enter = androidx.compose.animation.slideInVertically { it } + fadeIn(),
+                        exit = androidx.compose.animation.slideOutVertically { it } + fadeOut(),
+                    ) {
+                        val related = state.details?.related.orEmpty().filterIsInstance<com.streamtube.app.data.model.VideoItem>().filter { !it.isShort }
+                        MoreVideosShelf(related, onPlay = { v -> moreVideos = false; manager.play(v) }, onClose = { moreVideos = false })
+                    }
                 }
                 // Fullscreen: chapters, comments and the rest open beside the video, as on YouTube.
                 androidx.compose.animation.AnimatedVisibility(
@@ -329,7 +355,7 @@ fun PlayerSheet(
                     var lastPanel by remember { mutableStateOf(sheet.panel) }
                     sheet.panel?.let { lastPanel = it }
                     Box(
-                        Modifier.fillMaxHeight().width((fullW * 0.42f).coerceIn(300.dp, 440.dp))
+                        Modifier.fillMaxHeight().width(panelW)
                             .background(MaterialTheme.colorScheme.background)
                             .windowInsetsPadding(WindowInsets.navigationBars.only(androidx.compose.foundation.layout.WindowInsetsSides.End))
                     ) {

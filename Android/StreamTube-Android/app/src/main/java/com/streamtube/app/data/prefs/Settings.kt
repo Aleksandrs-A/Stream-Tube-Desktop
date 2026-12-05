@@ -98,6 +98,7 @@ data class AppSettings(
     val defaultSpeed: Float = 1f,
     val rememberSpeedPerChannel: Boolean = false,
     val autoplayNext: Boolean = true,
+    val showEndScreens: Boolean = true,
     val loop: Boolean = false,
     val resumePlayback: Boolean = true,
     val backgroundPlay: Boolean = true,
@@ -195,6 +196,7 @@ object K {
     val defaultSpeed = floatPreferencesKey("default_speed")
     val rememberSpeedPerChannel = booleanPreferencesKey("remember_speed_channel")
     val autoplayNext = booleanPreferencesKey("autoplay_next")
+    val showEndScreens = booleanPreferencesKey("show_end_screens")
     val loop = booleanPreferencesKey("loop")
     val resumePlayback = booleanPreferencesKey("resume_playback")
     val backgroundPlay = booleanPreferencesKey("background_play")
@@ -296,6 +298,7 @@ fun Preferences.toSettings(): AppSettings {
         defaultSpeed = this[K.defaultSpeed] ?: d.defaultSpeed,
         rememberSpeedPerChannel = this[K.rememberSpeedPerChannel] ?: d.rememberSpeedPerChannel,
         autoplayNext = this[K.autoplayNext] ?: d.autoplayNext,
+        showEndScreens = this[K.showEndScreens] ?: d.showEndScreens,
         loop = this[K.loop] ?: d.loop,
         resumePlayback = this[K.resumePlayback] ?: d.resumePlayback,
         backgroundPlay = this[K.backgroundPlay] ?: d.backgroundPlay,

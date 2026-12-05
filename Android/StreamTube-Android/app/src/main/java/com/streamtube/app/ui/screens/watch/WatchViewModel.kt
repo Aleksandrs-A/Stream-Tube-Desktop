@@ -43,6 +43,11 @@ class WatchViewModel(private val c: AppContainer) : ViewModel() {
     /** The chat of the current video when it is a live stream. */
     val liveChat: StateFlow<LiveChatController?> = _liveChat.asStateFlow()
 
+    private val _endScreen = MutableStateFlow<List<com.streamtube.app.data.innertube.EndScreenElement>>(emptyList())
+    /** The creator's end screen cards for the current video. */
+    val endScreen: StateFlow<List<com.streamtube.app.data.innertube.EndScreenElement>> = _endScreen.asStateFlow()
+    private var endScreenFor: String? = null
+
     private val _cues = MutableStateFlow<List<CallToAction>>(emptyList())
     /** When the creator asks to like or subscribe, read from the captions. */
     val callsToAction: StateFlow<List<CallToAction>> = _cues.asStateFlow()
@@ -64,6 +69,7 @@ class WatchViewModel(private val c: AppContainer) : ViewModel() {
         viewModelScope.launch {
             videoId.collect { id ->
                 _votes.value = null
+                _endScreen.value = emptyList()
                 _comments.value = id?.let { CommentsController(viewModelScope, c, it) }
                 if (id == null) return@collect
                 val s = c.settings.current
@@ -76,6 +82,20 @@ class WatchViewModel(private val c: AppContainer) : ViewModel() {
                 _liveChat.value?.stop()
                 _liveChat.value = live?.takeIf { !c.settings.current.hideComments }?.let { (id, url) ->
                     LiveChatController(viewModelScope, c, id, url).also { it.start() }
+                }
+            }
+        }
+        // End screens only matter in a video's last seconds: read them once it gets close.
+        viewModelScope.launch {
+            c.player.progress.collect { p ->
+                val s = c.player.state.value
+                val d = s.details ?: return@collect
+                if (d.isLive || s.offline || !c.settings.current.showEndScreens || d.id == endScreenFor) return@collect
+                if (p.durationMs <= 0 || p.positionMs < p.durationMs - 45_000) return@collect
+                endScreenFor = d.id
+                launch {
+                    val cards = runCatching { com.streamtube.app.data.innertube.EndScreen.fetch(d.id) }.getOrDefault(emptyList())
+                    if (c.player.state.value.current?.id == d.id) _endScreen.value = cards
                 }
             }
         }
