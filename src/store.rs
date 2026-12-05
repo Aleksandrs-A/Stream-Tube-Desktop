@@ -42,6 +42,9 @@ pub struct Settings {
     pub codec_pref: String,
     pub default_speed: f64,
     pub remember_speed_per_channel: bool,
+    /// start the next video at the speed last picked
+    pub remember_speed: bool,
+    pub last_speed: Option<f64>,
     pub autoplay_next: bool,
     pub resume_playback: bool,
     pub volume: f64,
@@ -161,6 +164,9 @@ pub struct Settings {
     pub normalize_volume: bool,
     /// keep the tab bar visible even when only one tab is open
     pub always_show_tab_bar: bool,
+    /// hide local playlists in the "Save to playlist" menu when signed in (#335)
+    #[serde(default)]
+    pub only_youtube_playlists_in_save: bool,
 }
 
 impl Default for Settings {
@@ -196,6 +202,8 @@ impl Default for Settings {
             codec_pref: "vp9".into(),
             default_speed: 1.0,
             remember_speed_per_channel: true,
+            remember_speed: true,
+            last_speed: None,
             autoplay_next: true,
             resume_playback: true,
             volume: 80.0,
@@ -243,6 +251,7 @@ impl Default for Settings {
             eq_preset: "flat".into(),
             normalize_volume: false,
             always_show_tab_bar: false,
+            only_youtube_playlists_in_save: false,
             download_dir: dirs::download_dir()
                 .map(|d| d.join("Stream Tube").to_string_lossy().into_owned())
                 .unwrap_or_default(),
@@ -371,6 +380,9 @@ fn normalize_settings(s: &mut Settings) {
     s.ui_scale = s.ui_scale.clamp(0.75, 1.5);
     if s.ui_scale == 0.0 {
         s.ui_scale = 1.0;
+    }
+    if let Some(sp) = &mut s.last_speed {
+        *sp = sp.clamp(0.1, 5.0);
     }
 }
 

@@ -3882,7 +3882,8 @@ impl AppView {
             Dialog::WebSignIn => self.render_web_sign_in(cx),
             Dialog::SaveToPlaylist(v) => {
                 let v = v.clone();
-                let pls = store::playlists();
+                let hide_local = store::settings_snapshot().only_youtube_playlists_in_save && crate::api::auth::signed_in();
+                let pls = if hide_local { Vec::new() } else { store::playlists() };
                 div()
                     .flex()
                     .flex_col()
@@ -3914,13 +3915,14 @@ impl AppView {
                             .child(icon(if contains { "square-check" } else { "square" }).text_color(p.text))
                             .child(div().flex_1().text_sm().text_color(p.text).child(if pl.protected { t(&pl.name).to_string() } else { pl.name.clone() }))
                             .child(icon(if pl.protected { "lock" } else { "globe-lock" }).size_4().text_color(p.text3))
-                            .on_click(cx.listener(move |_, _, _, cx| {
+                            .on_click(cx.listener(move |this, _, _, cx| {
                                 if store::playlist_contains(pl.id, &v2.id) {
                                     store::playlist_remove(pl.id, &v2.id);
                                     toast(cx, tf!("Removed from {0}", pl.name));
                                 } else {
                                     store::playlist_add(pl.id, &v2);
                                     toast(cx, tf!("Saved to playlist “{0}”", pl.name));
+                                    this.dialog = None;
                                 }
                                 cx.notify();
                             }))
@@ -3973,6 +3975,9 @@ impl AppView {
                                                         Ok(()) => {
                                                             this.yt_saved.insert(key, (save, false));
                                                             toast(cx, if save { tf!("Saved to playlist “{0}”", name) } else { tf!("Removed from {0}", name) });
+                                                            if save && matches!(this.dialog, Some(Dialog::SaveToPlaylist(_))) {
+                                                                this.dialog = None;
+                                                            }
                                                         }
                                                         Err(_) => {
                                                             this.yt_saved.insert(key, (saved, false));

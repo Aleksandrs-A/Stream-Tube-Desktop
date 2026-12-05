@@ -587,12 +587,34 @@ fn sign_in_command(exe: &std::path::Path, profile: &std::path::Path) -> std::pro
     cmd
 }
 
+fn profile_in_use(profile: &std::path::Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        let lock = profile.join("lockfile");
+        if !lock.exists() {
+            return false;
+        }
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .share_mode(0)
+            .open(&lock)
+            .is_err()
+    }
+    #[cfg(unix)]
+    {
+        profile.join("SingletonLock").symlink_metadata().is_ok()
+    }
+}
+
 /// Step one: a plain browser window, with nothing attached to it, for the user to
 /// sign in. Returns once they have signed in and chose the channel (or closed the
 /// window after signing in); the window is closed so the browser saves its cookies.
 fn sign_in_window(exe: &std::path::Path, profile: &std::path::Path, cancel: &AtomicBool, ready: &AtomicBool, confirmed: &AtomicBool) -> Result<()> {
     let mut child = sign_in_command(exe, profile).args(["--new-window", SIGN_IN_URL]).spawn().context("couldn't start the browser")?;
     let started = Instant::now();
+    let mut detached = false;
     let result = loop {
         std::thread::sleep(Duration::from_millis(1000));
         if cancel.load(Ordering::Relaxed) {
@@ -605,8 +627,26 @@ fn sign_in_window(exe: &std::path::Path, profile: &std::path::Path, cancel: &Ato
                 break Ok(());
             }
         }
-        if let Ok(Some(_)) = child.try_wait() {
-            // closing the window after signing in is as good as confirming
+        if !detached {
+            if let Ok(Some(_)) = child.try_wait() {
+                // Some browsers (e.g. Edge with Startup Boost or wrapper launchers)
+                // hand off to a background process and exit the initial PID right
+                // after opening the window (#436).
+                if started.elapsed() < Duration::from_secs(6) {
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+                if profile_in_use(profile) {
+                    detached = true;
+                    continue;
+                }
+                // closing the window after signing in is as good as confirming
+                break if signed_in || profile_has_login(profile) {
+                    Ok(())
+                } else {
+                    Err(anyhow!("The browser was closed before sign-in finished."))
+                };
+            }
+        } else if !profile_in_use(profile) {
             break if signed_in || profile_has_login(profile) {
                 Ok(())
             } else {
@@ -617,7 +657,9 @@ fn sign_in_window(exe: &std::path::Path, profile: &std::path::Path, cancel: &Ato
             break Err(anyhow!("Sign-in timed out."));
         }
     };
-    close_gracefully(&mut child);
+    if !detached {
+        close_gracefully(&mut child);
+    }
     result
 }
 

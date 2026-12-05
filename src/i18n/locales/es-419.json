@@ -937,5 +937,22 @@
   "Exit full screen": "Salir de pantalla completa",
   "{0} seconds": "{0} segundos",
   "1 second": "1 segundo",
-  "Hide members-only videos": "Ocultar videos solo para miembros"
+  "Hide members-only videos": "Ocultar videos solo para miembros",
+  "Incognito mode is off": "Incognito mode is off",
+  "Incognito mode is on": "Incognito mode is on",
+  "Paused while Incognito is on": "Paused while Incognito is on",
+  "Playlists and history are hidden while Incognito is on.": "Playlists and history are hidden while Incognito is on.",
+  "Subscriptions are hidden while Incognito is on.": "Subscriptions are hidden while Incognito is on.",
+  "Turn off": "Turn off",
+  "Turn off Incognito": "Turn off Incognito",
+  "Turn off Incognito to chat": "Turn off Incognito to chat",
+  "Turn off Incognito to like or dislike videos": "Turn off Incognito to like or dislike videos",
+  "Turn off Incognito to post comments": "Turn off Incognito to post comments",
+  "Turn off Incognito to save videos to playlists": "Turn off Incognito to save videos to playlists",
+  "Turn off Incognito to subscribe to channels": "Turn off Incognito to subscribe to channels",
+  "Turn on Incognito": "Turn on Incognito",
+  "Watch and search history are paused while Incognito is on.": "Watch and search history are paused while Incognito is on.",
+  "You're incognito": "You're incognito",
+  "YouTube blocked anonymous playback for this video. Turn off Incognito to play it with your account.": "YouTube blocked anonymous playback for this video. Turn off Incognito to play it with your account.",
+  "{0} · Paused while Incognito is on": "{0} · Paused while Incognito is on"
 }

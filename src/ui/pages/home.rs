@@ -344,7 +344,6 @@ impl HomePage {
                             return Ok((freshen(crate::recommend::spread_by_channel(items)), None));
                         }
                     }
-                    }
                     // no subscriptions: popular from several categories, interleaved
                     let lists: Vec<Vec<Item>> = std::thread::scope(|s| {
                         let hs: Vec<_> = EXPLORE
