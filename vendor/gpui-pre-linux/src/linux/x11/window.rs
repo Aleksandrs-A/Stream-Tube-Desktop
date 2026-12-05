@@ -716,11 +716,18 @@ impl X11WindowState {
                 ),
             )?;
 
+            // Selecting touch events (all three together, as XI 2.2 requires) makes
+            // the server send this window real touches instead of emulating a
+            // mouse drag for them, so GPUI's recognizer can turn a swipe into
+            // a scroll.
             let mut xi_event_mask = xinput::XIEventMask::MOTION
                 | xinput::XIEventMask::BUTTON_PRESS
                 | xinput::XIEventMask::BUTTON_RELEASE
                 | xinput::XIEventMask::ENTER
-                | xinput::XIEventMask::LEAVE;
+                | xinput::XIEventMask::LEAVE
+                | xinput::XIEventMask::TOUCH_BEGIN
+                | xinput::XIEventMask::TOUCH_UPDATE
+                | xinput::XIEventMask::TOUCH_END;
             if supports_xinput_gestures {
                 // x11rb 0.13 doesn't define XIEventMask constants for gesture
                 // events, so we construct them from the event opcodes (each

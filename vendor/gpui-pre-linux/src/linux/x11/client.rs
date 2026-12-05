@@ -1228,6 +1228,32 @@ impl X11Client {
                 drop(state);
                 window.handle_input(PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }));
             }
+            Event::XinputTouchBegin(event)
+            | Event::XinputTouchUpdate(event)
+            | Event::XinputTouchEnd(event) => {
+                // Raw touches go to GPUI's portable recognizer, which turns taps
+                // into clicks and pans into touch scrolls with momentum.
+                let window = self.get_window(event.event)?;
+                let phase = match event.event_type {
+                    xinput::TOUCH_BEGIN_EVENT => gpui::TouchPhase::Started,
+                    xinput::TOUCH_UPDATE_EVENT => gpui::TouchPhase::Moved,
+                    _ => gpui::TouchPhase::Ended,
+                };
+                let scale_factor = self.0.borrow().scale_factor;
+                let position = point(
+                    px(event.event_x as f32 / u16::MAX as f32 / scale_factor),
+                    px(event.event_y as f32 / u16::MAX as f32 / scale_factor),
+                );
+                // Touch ids are unique per device for the server's lifetime.
+                let id = gpui::TouchId((u64::from(event.deviceid) << 32) | u64::from(event.detail));
+                window.handle_input(PlatformInput::Touch(gpui::TouchEvent {
+                    id,
+                    phase,
+                    position,
+                    predicted_position: None,
+                    force: None,
+                }));
+            }
             Event::XinputButtonPress(event) => {
                 let window = self.get_window(event.event)?;
                 let mut state = self.0.borrow_mut();
